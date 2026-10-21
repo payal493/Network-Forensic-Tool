@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import networkx as nx
 import pandas as pd
@@ -238,3 +238,68 @@ def test_dns_detector_receives_ts_dns_and_preserves_uid(monkeypatch):
         and event["evidence_uid"] == "DNS1"
         for event in result["timeline"]
     )
+
+
+def test_real_lateral_detector_alert_reaches_timeline():
+    lateral_data = pd.DataFrame(
+        [
+            {
+                "ts": BASE_TIME,
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "10.0.0.2",
+                "id.resp_p": 445,
+                "orig_bytes": 10,
+                "resp_bytes": 20,
+                "proto": "tcp",
+                "uid": "LAT1",
+            },
+            {
+                "ts": BASE_TIME + timedelta(minutes=2),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "10.0.0.4",
+                "id.resp_p": 445,
+                "orig_bytes": 10,
+                "resp_bytes": 20,
+                "proto": "tcp",
+                "uid": "LAT2",
+            },
+            {
+                "ts": BASE_TIME + timedelta(minutes=4),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "10.0.0.5",
+                "id.resp_p": 445,
+                "orig_bytes": 10,
+                "resp_bytes": 20,
+                "proto": "tcp",
+                "uid": "LAT3",
+            },
+        ]
+    )
+
+    result = analyze(
+        lateral_data,
+        {
+            "10.0.0.3": {
+                "avg_bytes_per_session": 100,
+                "known_internal_hosts": set(),
+            }
+        },
+        baseline_path="missing.json",
+    )
+
+    assert len(result["lateral_alerts"]) == 1
+    alert = result["lateral_alerts"][0]
+    assert alert["source_host"] == "10.0.0.3"
+    assert set(alert["targets"]) == {"10.0.0.2", "10.0.0.4", "10.0.0.5"}
+    assert set(alert["evidence_uids"]) == {"LAT1", "LAT2", "LAT3"}
+
+    timeline_uids = {
+        uid
+        for event in result["timeline"]
+        for uid in (
+            event["evidence_uid"]
+            if isinstance(event["evidence_uid"], list)
+            else [event["evidence_uid"]]
+        )
+    }
+    assert {"LAT1", "LAT2", "LAT3"}.issubset(timeline_uids)
