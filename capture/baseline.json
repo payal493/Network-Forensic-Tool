@@ -1,0 +1,12 @@
+{
+  "10.0.0.2": {
+    "avg_bytes_per_session": 459.0,
+    "avg_connections_per_hour": 2.0,
+    "known_internal_hosts": [
+      "10.0.0.255"
+    ],
+    "typical_protocols": [
+      "udp"
+    ]
+  }
+}

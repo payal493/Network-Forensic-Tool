@@ -1,0 +1,168 @@
+"""Combine connection records and detector alerts into an incident timeline."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+import pandas as pd
+
+
+def _parse_timestamp(value: object) -> pd.Timestamp | None:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        return None
+    parsed = pd.to_datetime(value, errors="coerce", utc=True)
+    return None if pd.isna(parsed) else parsed
+
+
+def _first_timestamp(values: object) -> pd.Timestamp | None:
+    if isinstance(values, (list, tuple)):
+        parsed = [_parse_timestamp(value) for value in values]
+        valid = [value for value in parsed if value is not None]
+        return min(valid) if valid else None
+    return _parse_timestamp(values)
+
+
+def _value_or_none(value: object) -> object:
+    try:
+        return None if pd.isna(value) else value
+    except (TypeError, ValueError):
+        return value
+
+
+def _connection_events(conn_df: pd.DataFrame) -> list[dict[str, Any]]:
+    if conn_df.empty:
+        return []
+    timestamp_columns = [
+        column
+        for column in ("ts", "ts_conn", "ts_dns")
+        if column in conn_df.columns
+    ]
+    if not timestamp_columns:
+        return []
+
+    events: list[dict[str, Any]] = []
+    for row in conn_df.to_dict(orient="records"):
+        timestamp = next(
+            (
+                _parse_timestamp(row.get(column))
+                for column in timestamp_columns
+                if _parse_timestamp(row.get(column)) is not None
+            ),
+            None,
+        )
+        if timestamp is None:
+            continue
+        events.append(
+            {
+                "event_type": "connection",
+                "timestamp": timestamp,
+                "source_host": _value_or_none(row.get("id.orig_h")),
+                "destination_ip": _value_or_none(row.get("id.resp_h")),
+                "queried_domain": _value_or_none(row.get("query")),
+                "protocol": _value_or_none(row.get("proto")),
+                "evidence_uid": _value_or_none(row.get("uid")),
+                "severity": None,
+                "confidence": None,
+                "explanation": "Zeek connection record",
+            }
+        )
+    return events
+
+
+def _alert_event(
+    alert: Mapping[str, Any],
+    event_type: str,
+) -> dict[str, Any] | None:
+    timestamp = _first_timestamp(
+        alert.get("timestamps", alert.get("timestamp"))
+    )
+    if timestamp is None:
+        return None
+
+    lateral = event_type == "lateral_movement"
+    evidence = (
+        alert.get("evidence_uids")
+        if lateral
+        else alert.get("evidence_uid")
+    )
+    event = {
+        "event_type": event_type,
+        "timestamp": timestamp,
+        "source_host": alert.get("source_host"),
+        "destination_ip": alert.get("destination_ip"),
+        "queried_domain": alert.get("queried_domain"),
+        "protocol": alert.get("protocol"),
+        "evidence_uid": evidence,
+        "severity": alert.get("severity"),
+        "confidence": alert.get("confidence"),
+        "explanation": alert.get("reason", f"{event_type} detection"),
+    }
+    if lateral:
+        event["targets"] = alert.get("targets")
+        event["evidence_timestamps"] = alert.get("timestamps")
+    elif "outbound_bytes" in alert:
+        event["outbound_bytes"] = alert["outbound_bytes"]
+    elif "anomaly_indicators" in alert:
+        event["anomaly_indicators"] = alert["anomaly_indicators"]
+    return event
+
+
+def _alert_events(
+    alerts: Iterable[Mapping[str, Any]] | None,
+    event_type: str,
+) -> list[dict[str, Any]]:
+    if alerts is None:
+        return []
+    events: list[dict[str, Any]] = []
+    for alert in alerts:
+        if not isinstance(alert, Mapping):
+            continue
+        event = _alert_event(alert, event_type)
+        if event is not None:
+            events.append(event)
+    return events
+
+
+def build_timeline(
+    conn_df: pd.DataFrame,
+    lateral_alerts: Iterable[Mapping[str, Any]] | None = None,
+    exfil_alerts: Iterable[Mapping[str, Any]] | None = None,
+    dns_alerts: Iterable[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Build a chronological timeline from records and existing alerts.
+
+    ``conn_df`` is the DataFrame from ``pipeline.ingest.ingest_logs`` or a
+    compatible connection/DNS DataFrame. Detector arguments are the lists
+    returned by the lateral, exfiltration, and DNS detector functions. Invalid
+    timestamps are skipped; all other evidence values are preserved.
+    """
+    events = _connection_events(conn_df)
+    events.extend(_alert_events(lateral_alerts, "lateral_movement"))
+    events.extend(_alert_events(exfil_alerts, "exfiltration"))
+    events.extend(_alert_events(dns_alerts, "dns_anomaly"))
+
+    event_order = {
+        "connection": 0,
+        "lateral_movement": 1,
+        "exfiltration": 2,
+        "dns_anomaly": 3,
+    }
+    events.sort(
+        key=lambda event: (
+            event["timestamp"],
+            event_order.get(event["event_type"], 99),
+            str(event.get("evidence_uid")),
+            str(event.get("source_host")),
+            str(event.get("explanation")),
+        )
+    )
+    return events
+
+
+__all__ = ["build_timeline"]

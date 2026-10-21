@@ -1,0 +1,240 @@
+from datetime import datetime, timezone
+
+import networkx as nx
+import pandas as pd
+
+from engine.analyzer import analyze
+
+
+BASE_TIME = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+BASELINE = {
+    "10.0.0.3": {
+        "avg_bytes_per_session": 100,
+        "known_internal_hosts": set(),
+    }
+}
+
+
+def _data():
+    return pd.DataFrame(
+        [
+            {
+                "ts": BASE_TIME,
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "10.0.0.2",
+                "id.resp_p": 445,
+                "orig_bytes": 10,
+                "resp_bytes": 20,
+                "proto": "tcp",
+                "uid": "C1",
+            },
+            {
+                "ts": BASE_TIME.replace(minute=1),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "8.8.8.8",
+                "id.resp_p": 443,
+                "orig_bytes": 2_000_000,
+                "resp_bytes": 5,
+                "proto": "tcp",
+                "uid": "C2",
+                "query": "www.example.com",
+            },
+        ]
+    )
+
+
+def test_normal_run_returns_alerts_graph_and_timeline():
+    result = analyze(_data(), BASELINE, baseline_path="missing.json")
+
+    assert set(result) == {
+        "connections",
+        "baseline",
+        "lateral_alerts",
+        "exfil_alerts",
+        "dns_alerts",
+        "graph",
+        "timeline",
+    }
+    assert isinstance(result["graph"], nx.DiGraph)
+    assert result["graph"].number_of_nodes() == 3
+    assert len(result["timeline"]) >= 2
+    assert result["exfil_alerts"][0]["evidence_uid"] == "C2"
+
+
+def test_empty_input_is_graceful():
+    result = analyze(pd.DataFrame(), {}, baseline_path="missing.json")
+
+    assert result["lateral_alerts"] == []
+    assert result["exfil_alerts"] == []
+    assert result["dns_alerts"] == []
+    assert result["graph"].number_of_nodes() == 0
+    assert result["timeline"] == []
+
+
+def test_absent_dns_data_does_not_block_analysis():
+    data = _data().drop(columns=["query"])
+    result = analyze(data, BASELINE, baseline_path="missing.json")
+
+    assert result["dns_alerts"] == []
+    assert len(result["timeline"]) == 3
+
+
+def test_detector_integration_preserves_existing_alert_evidence(monkeypatch):
+    lateral = [{
+        "source_host": "10.0.0.3",
+        "targets": ["10.0.0.2"],
+        "protocol": "SMB",
+        "timestamps": [BASE_TIME],
+        "evidence_uids": ["L1"],
+        "confidence": 0.8,
+        "reason": "test lateral alert",
+    }]
+    exfil = [{
+        "source_host": "10.0.0.3",
+        "destination_ip": "8.8.8.8",
+        "timestamp": BASE_TIME,
+        "evidence_uid": "E1",
+        "confidence": 0.9,
+        "reason": "test exfil alert",
+    }]
+    dns = [{
+        "source_host": "10.0.0.3",
+        "queried_domain": "tunnel.example",
+        "timestamp": BASE_TIME,
+        "evidence_uid": "D1",
+        "confidence": 0.7,
+        "reason": "test DNS alert",
+    }]
+    monkeypatch.setattr("engine.analyzer.detect_lateral_movement", lambda *_: lateral)
+    monkeypatch.setattr("engine.analyzer.detect_exfiltration", lambda *_: exfil)
+    monkeypatch.setattr("engine.analyzer.detect_dns_tunneling", lambda *_: dns)
+
+    result = analyze(_data(), BASELINE, baseline_path="missing.json")
+
+    assert result["lateral_alerts"] == lateral
+    assert result["exfil_alerts"] == exfil
+    assert result["dns_alerts"] == dns
+    timeline_uids = {
+        uid
+        for event in result["timeline"]
+        for uid in (
+            event["evidence_uid"]
+            if isinstance(event["evidence_uid"], list)
+            else [event["evidence_uid"]]
+        )
+    }
+    assert {"L1", "E1", "D1"}.issubset(timeline_uids)
+
+
+def test_analyze_loads_data_and_baseline_through_existing_apis(monkeypatch, tmp_path):
+    loaded = _data()
+    calls = {}
+
+    def fake_ingest(directory):
+        calls["directory"] = directory
+        return loaded
+
+    def fake_load(path):
+        calls["path"] = path
+        return BASELINE
+
+    monkeypatch.setattr("engine.analyzer.ingest_logs", fake_ingest)
+    monkeypatch.setattr("engine.analyzer.load_baseline", fake_load)
+
+    baseline_path = tmp_path / "b.json"
+    baseline_path.write_text("{}", encoding="utf-8")
+    result = analyze(
+        conn_df=None,
+        baseline=None,
+        log_directory="logs",
+        baseline_path=baseline_path,
+    )
+
+    assert result["connections"].equals(loaded)
+    assert result["baseline"] == BASELINE
+    assert calls["directory"] == "logs"
+    assert calls["path"] == baseline_path
+
+
+def test_merged_timestamps_support_detectors_and_preserve_original_columns():
+    merged = pd.DataFrame(
+        [
+            {
+                "ts_conn": BASE_TIME,
+                "ts_dns": BASE_TIME.replace(minute=7),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "10.0.0.2",
+                "id.resp_p": 445,
+                "orig_bytes": 10,
+                "resp_bytes": 20,
+                "proto": "tcp",
+                "uid": "M1",
+                "query": "example.com",
+            },
+            {
+                "ts_conn": BASE_TIME.replace(minute=1),
+                "ts_dns": BASE_TIME.replace(minute=8),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "8.8.8.8",
+                "id.resp_p": 443,
+                "orig_bytes": 2_000_000,
+                "resp_bytes": 5,
+                "proto": "tcp",
+                "uid": "M2",
+                "query": "example.com",
+            },
+        ]
+    )
+
+    result = analyze(merged, BASELINE, baseline_path="missing.json")
+
+    assert "ts" in result["connections"].columns
+    assert result["connections"]["ts"].tolist() == merged["ts_conn"].tolist()
+    assert result["connections"]["ts_conn"].tolist() == merged["ts_conn"].tolist()
+    assert result["connections"]["ts_dns"].tolist() == merged["ts_dns"].tolist()
+    assert result["lateral_alerts"] == []
+    assert result["exfil_alerts"][0]["evidence_uid"] == "M2"
+    assert result["exfil_alerts"][0]["timestamp"] == merged.iloc[1]["ts_conn"]
+    assert result["graph"]["10.0.0.3"]["8.8.8.8"]["ts"] == merged.iloc[1]["ts_conn"]
+    assert result["dns_alerts"] == []
+
+
+def test_dns_detector_receives_ts_dns_and_preserves_uid(monkeypatch):
+    merged = pd.DataFrame(
+        [
+            {
+                "ts_conn": BASE_TIME,
+                "ts_dns": BASE_TIME.replace(minute=9),
+                "id.orig_h": "10.0.0.3",
+                "id.resp_h": "8.8.8.8",
+                "uid": "DNS1",
+                "query": "suspicious.example.com",
+            }
+        ]
+    )
+    captured = {}
+    dns_alert = {
+        "source_host": "10.0.0.3",
+        "queried_domain": "suspicious.example.com",
+        "timestamp": merged.iloc[0]["ts_dns"],
+        "evidence_uid": "DNS1",
+        "confidence": 0.8,
+        "reason": "synthetic test alert",
+    }
+
+    def fake_dns(data):
+        captured["data"] = data
+        return [dns_alert]
+
+    monkeypatch.setattr("engine.analyzer.detect_dns_tunneling", fake_dns)
+    result = analyze(merged, {}, baseline_path="missing.json")
+
+    assert captured["data"].iloc[0]["ts"] == merged.iloc[0]["ts_dns"]
+    assert captured["data"].iloc[0]["ts_dns"] == merged.iloc[0]["ts_dns"]
+    assert result["dns_alerts"][0]["evidence_uid"] == "DNS1"
+    assert result["dns_alerts"][0]["timestamp"] == merged.iloc[0]["ts_dns"]
+    assert any(
+        event["event_type"] == "dns_anomaly"
+        and event["evidence_uid"] == "DNS1"
+        for event in result["timeline"]
+    )
