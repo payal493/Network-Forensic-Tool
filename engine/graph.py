@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 from collections import deque
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any, Mapping
 
 import networkx as nx
 import pandas as pd
 
-sys.path.insert(0, "/home/payal/Network-Forensic-Tool")
 from pipeline.ingest import DEFAULT_LOG_DIRECTORY, read_zeek_json
 
 
@@ -187,9 +184,9 @@ if __name__ == "__main__":
             f"protocol: {edge_data.get('proto')}"
         )
 
-    from pipeline.baseline import load_baseline
+    from pipeline.baseline import DEFAULT_BASELINE_PATH, load_baseline
 
-    baseline = load_baseline(Path("/home/payal/Network-Forensic-Tool/capture/baseline.json"))
+    baseline = load_baseline(DEFAULT_BASELINE_PATH)
     for host in baseline:
         print(f"\nNew connections for {host}:")
         for source, destination, edge_data in get_new_connections(
