@@ -99,31 +99,40 @@ def get_connection_chain(
     start_host: str,
     time_window_mins: int = 10,
 ) -> list[tuple[str, str, dict[str, Any]]]:
-    """Return reachable edges occurring within a window of the first edge.
+    """Return reachable edges with records inside a time window.
 
-    The first connection is the earliest timestamp on an outgoing edge from
-    ``start_host``. Traversal is breadth-first and only includes edges whose
-    timestamps fall between that connection and the end of the time window.
-    Edges without a usable timestamp are excluded.
+    The window starts at the earliest valid timestamp among individual
+    records on outgoing edges from ``start_host``. Repeated connections
+    are evaluated individually during breadth-first traversal.
     """
     if start_host not in graph or time_window_mins < 0:
         return []
 
-    outgoing = [
-        (source, destination, dict(edge_data))
-        for source, destination, edge_data in graph.out_edges(
-            start_host, data=True
-        )
-        if _connection_time(edge_data.get("ts")) is not None
+    def edge_records(edge_data: Mapping[str, Any]) -> list[dict[str, Any]]:
+        records = edge_data.get("connections")
+        if isinstance(records, list) and records:
+            return [
+                dict(record)
+                for record in records
+                if isinstance(record, Mapping)
+            ]
+        return [dict(edge_data)]
+
+    outgoing_records = [
+        record
+        for _, _, edge_data in graph.out_edges(start_host, data=True)
+        for record in edge_records(edge_data)
+        if _connection_time(record.get("ts")) is not None
     ]
-    if not outgoing:
+    if not outgoing_records:
         return []
 
     first_time = min(
-        _connection_time(edge_data["ts"]) for _, _, edge_data in outgoing
+        _connection_time(record["ts"]) for record in outgoing_records
     )
     assert first_time is not None
     end_time = first_time + timedelta(minutes=time_window_mins)
+
     queue = deque([start_host])
     visited_hosts = {start_host}
     chain: list[tuple[str, str, dict[str, Any]]] = []
@@ -131,12 +140,24 @@ def get_connection_chain(
     while queue:
         source = queue.popleft()
         for _, destination, edge_data in graph.out_edges(source, data=True):
-            timestamp = _connection_time(edge_data.get("ts"))
-            if timestamp is None or timestamp < first_time or timestamp > end_time:
+            in_window = [
+                record
+                for record in edge_records(edge_data)
+                if (
+                    (timestamp := _connection_time(record.get("ts"))) is not None
+                    and first_time <= timestamp <= end_time
+                )
+            ]
+            if not in_window:
                 continue
 
-            edge = (source, destination, dict(edge_data))
-            chain.append(edge)
+            selected_edge_data = dict(edge_data)
+            selected_edge_data["connections"] = [
+                dict(record) for record in in_window
+            ]
+            selected_edge_data.update(in_window[-1])
+
+            chain.append((source, destination, selected_edge_data))
             if destination not in visited_hosts:
                 visited_hosts.add(destination)
                 queue.append(destination)
