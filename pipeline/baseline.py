@@ -15,13 +15,20 @@ PathLike = Union[str, Path]
 
 
 def is_internal(ip: object) -> bool:
-    """Return whether ``ip`` belongs to the lab's 10.0.0.0/24 network."""
+    """Return whether ip is a usable host address in 10.0.0.0/24."""
     if not isinstance(ip, str):
         return False
+
     try:
-        return ipaddress.ip_address(ip).version == 4 and ipaddress.ip_address(
-            ip
-        ) in ipaddress.ip_network("10.0.0.0/24")
+        address = ipaddress.ip_address(ip)
+        network = ipaddress.ip_network("10.0.0.0/24")
+
+        return (
+            address.version == 4
+            and address in network
+            and address != network.network_address
+            and address != network.broadcast_address
+        )
     except ValueError:
         return False
 
