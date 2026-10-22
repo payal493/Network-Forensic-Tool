@@ -26,10 +26,11 @@ EDGE_ATTRIBUTES = (
 
 
 def build_graph(conn_df: pd.DataFrame) -> nx.DiGraph:
-    """Build a directed host graph from a connection DataFrame.
+    """Build a directed host graph while preserving repeated connection evidence.
 
-    A ``DiGraph`` stores one edge per source/destination pair. If multiple
-    records have the same pair, the later record replaces the earlier edge.
+    A DiGraph stores one edge per source/destination pair. The edge's
+    top-level attributes describe the latest record, while ``connections``
+    retains the available attributes from every record in input order.
     """
     graph = nx.DiGraph()
     required_columns = {"id.orig_h", "id.resp_h"}
@@ -44,15 +45,25 @@ def build_graph(conn_df: pd.DataFrame) -> nx.DiGraph:
         if pd.isna(source) or pd.isna(destination):
             continue
 
-        graph.add_edge(
-            str(source),
-            str(destination),
-            **{
-                attribute: record.get(attribute)
-                for attribute in EDGE_ATTRIBUTES
-                if attribute in record
-            },
-        )
+        source = str(source)
+        destination = str(destination)
+        connection_data = {
+            attribute: record.get(attribute)
+            for attribute in EDGE_ATTRIBUTES
+            if attribute in record
+        }
+
+        if graph.has_edge(source, destination):
+            edge_data = graph[source][destination]
+            edge_data["connections"].append(connection_data.copy())
+            edge_data.update(connection_data)
+        else:
+            graph.add_edge(
+                source,
+                destination,
+                **connection_data,
+                connections=[connection_data.copy()],
+            )
 
     return graph
 
