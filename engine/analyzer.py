@@ -42,18 +42,34 @@ def _build_graph_safely(conn_df: pd.DataFrame) -> nx.DiGraph:
 
 
 def _normalize_connection_timestamp(conn_df: pd.DataFrame) -> pd.DataFrame:
-    """Provide ``ts`` from ``ts_conn`` without mutating the caller's frame."""
+    """Normalize merged Zeek connection fields without dropping original columns."""
     normalized = conn_df.copy()
+
+    aliases = {
+        "id.orig_h": "id.orig_h_conn",
+        "id.resp_h": "id.resp_h_conn",
+        "id.resp_p": "id.resp_p_conn",
+        "proto": "proto_conn",
+    }
+    for target, source in aliases.items():
+        if target not in normalized.columns and source in normalized.columns:
+            normalized[target] = normalized[source]
+
     if "ts" not in normalized.columns and "ts_conn" in normalized.columns:
         normalized["ts"] = normalized["ts_conn"]
+
     return normalized
 
 
 def _dns_detector_input(conn_df: pd.DataFrame) -> pd.DataFrame:
-    """Give DNS detection its DNS timestamp when merged logs provide one."""
+    """Normalize DNS source and timestamp fields for the DNS detector."""
     dns_input = conn_df.copy()
+
+    if "id.orig_h_dns" in dns_input.columns:
+        dns_input["id.orig_h"] = dns_input["id.orig_h_dns"]
     if "ts_dns" in dns_input.columns:
         dns_input["ts"] = dns_input["ts_dns"]
+
     return dns_input
 
 

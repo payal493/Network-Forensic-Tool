@@ -303,3 +303,36 @@ def test_real_lateral_detector_alert_reaches_timeline():
         )
     }
     assert {"LAT1", "LAT2", "LAT3"}.issubset(timeline_uids)
+
+def test_analyze_supports_suffixed_merged_zeek_columns(monkeypatch):
+    merged = pd.DataFrame([
+        {
+            "ts_conn": BASE_TIME,
+            "uid": "C1",
+            "id.orig_h_conn": "10.0.0.3",
+            "id.resp_h_conn": "10.0.0.2",
+            "id.resp_p_conn": 445,
+            "proto_conn": "tcp",
+            "orig_bytes": 10,
+            "resp_bytes": 20,
+            "ts_dns": BASE_TIME.replace(minute=5),
+            "id.orig_h_dns": "10.0.0.3",
+            "query": "example.com",
+        }
+    ])
+    captured = {}
+
+    def fake_dns(data):
+        captured["data"] = data.copy()
+        return []
+
+    monkeypatch.setattr(
+        "engine.analyzer.detect_dns_tunneling", fake_dns
+    )
+
+    result = analyze(merged, {}, baseline_path="missing.json")
+
+    assert result["graph"].has_edge("10.0.0.3", "10.0.0.2")
+    assert captured["data"].iloc[0]["id.orig_h"] == "10.0.0.3"
+    assert captured["data"].iloc[0]["ts"] == merged.iloc[0]["ts_dns"]
+    assert result["connections"].iloc[0]["id.orig_h_conn"] == "10.0.0.3"

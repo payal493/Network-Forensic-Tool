@@ -218,3 +218,18 @@ def test_invalid_configuration_values(kwargs, message):
             BASELINE,
             **kwargs,
         )
+
+
+def test_out_of_order_records_produce_chronological_evidence():
+    records = _records(
+        ["10.0.0.2", "10.0.0.4", "10.0.0.5"],
+        uids=["C1", "C2", "C3"],
+    )
+    shuffled = records.iloc[[2, 0, 1]].reset_index(drop=True)
+
+    alerts = detect_lateral_movement(shuffled, BASELINE)
+
+    assert len(alerts) == 1
+    assert alerts[0]["targets"] == ["10.0.0.2", "10.0.0.4", "10.0.0.5"]
+    assert alerts[0]["evidence_uids"] == ["C1", "C2", "C3"]
+    assert alerts[0]["timestamps"] == sorted(alerts[0]["timestamps"])

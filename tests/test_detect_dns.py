@@ -111,3 +111,9 @@ def test_thresholds_are_configurable():
 def test_invalid_configurations(kwargs, message):
     with pytest.raises(ValueError, match=message):
         detect_dns_tunneling(pd.DataFrame([_record()]), **kwargs)
+
+
+def test_missing_timestamp_columns_return_no_alerts():
+    records = pd.DataFrame([_record("a.b." + "X" * 45 + ".example.com")])
+    records = records.drop(columns=["ts"])
+    assert not detect_dns_tunneling(records)

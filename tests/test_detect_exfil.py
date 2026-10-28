@@ -125,3 +125,20 @@ def test_invalid_threshold_configuration(kwargs, message):
             BASELINE,
             **kwargs,
         )
+
+
+@pytest.mark.parametrize(
+    ("outbound_bytes", "expected_alerts"),
+    [
+        (10_000, 1),
+        (9_999, 0),
+    ],
+)
+def test_outbound_threshold_boundary(outbound_bytes, expected_alerts):
+    alerts = detect_exfiltration(
+        pd.DataFrame([_record(orig_bytes=outbound_bytes)]),
+        BASELINE,
+        byte_multiplier=10,
+        min_outbound_bytes=5_000,
+    )
+    assert len(alerts) == expected_alerts
