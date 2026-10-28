@@ -85,6 +85,7 @@ def analyze(
     baseline: dict[str, dict[str, Any]] | None = None,
     log_directory: str | Path = DEFAULT_LOG_DIRECTORY,
     baseline_path: str | Path = DEFAULT_BASELINE_PATH,
+    include_archives: bool = False,
 ) -> AnalysisResult:
     """Run the existing analysis pipeline and return all analysis artifacts.
 
@@ -100,9 +101,16 @@ def analyze(
     :func:`engine.graph.build_graph`, and the combined timeline from
     :func:`engine.timeline.build_timeline`.
     """
-    connections = (
-        ingest_logs(log_directory) if conn_df is None else conn_df.copy()
-    )
+    if conn_df is None:
+        if include_archives:
+            connections = ingest_logs(
+                log_directory, include_archives=True
+            )
+        else:
+            # Preserve compatibility with existing callers and test doubles.
+            connections = ingest_logs(log_directory)
+    else:
+        connections = conn_df.copy()
     connections = _normalize_connection_timestamp(connections)
     profile = (
         _load_baseline(Path(baseline_path))

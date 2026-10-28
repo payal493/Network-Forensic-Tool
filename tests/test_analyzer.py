@@ -336,3 +336,28 @@ def test_analyze_supports_suffixed_merged_zeek_columns(monkeypatch):
     assert captured["data"].iloc[0]["id.orig_h"] == "10.0.0.3"
     assert captured["data"].iloc[0]["ts"] == merged.iloc[0]["ts_dns"]
     assert result["connections"].iloc[0]["id.orig_h_conn"] == "10.0.0.3"
+
+
+def test_analyze_passes_explicit_archive_mode_to_ingestion(monkeypatch, tmp_path):
+    loaded = _data()
+    calls = {}
+
+    def fake_ingest(directory, *, include_archives=False):
+        calls["directory"] = directory
+        calls["include_archives"] = include_archives
+        return loaded
+
+    monkeypatch.setattr("engine.analyzer.ingest_logs", fake_ingest)
+    monkeypatch.setattr("engine.analyzer.load_baseline", lambda _: BASELINE)
+
+    result = analyze(
+        conn_df=None,
+        baseline=None,
+        log_directory=tmp_path,
+        baseline_path=tmp_path / "baseline.json",
+        include_archives=True,
+    )
+
+    assert result["connections"].equals(loaded)
+    assert calls["directory"] == tmp_path
+    assert calls["include_archives"] is True
