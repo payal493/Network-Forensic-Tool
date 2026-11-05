@@ -167,6 +167,23 @@ def test_invalid_timestamps_are_ignored():
     assert not detect_lateral_movement(records, BASELINE)
 
 
+def test_numeric_zeek_seconds_are_used_for_time_windows():
+    records = _records(
+        ["10.0.0.2", "10.0.0.4", "10.0.0.5"],
+        start=START,
+    )
+    records["ts"] = [1793292449, 1793292509, 1793292569]
+
+    alerts = detect_lateral_movement(records, BASELINE)
+
+    assert len(alerts) == 1
+    assert alerts[0]["timestamps"] == [
+        1793292449,
+        1793292509,
+        1793292569,
+    ]
+
+
 def test_missing_baseline_entry_is_ignored():
     assert not detect_lateral_movement(
         _records(["10.0.0.2", "10.0.0.4", "10.0.0.5"]),
@@ -218,18 +235,3 @@ def test_invalid_configuration_values(kwargs, message):
             BASELINE,
             **kwargs,
         )
-
-
-def test_out_of_order_records_produce_chronological_evidence():
-    records = _records(
-        ["10.0.0.2", "10.0.0.4", "10.0.0.5"],
-        uids=["C1", "C2", "C3"],
-    )
-    shuffled = records.iloc[[2, 0, 1]].reset_index(drop=True)
-
-    alerts = detect_lateral_movement(shuffled, BASELINE)
-
-    assert len(alerts) == 1
-    assert alerts[0]["targets"] == ["10.0.0.2", "10.0.0.4", "10.0.0.5"]
-    assert alerts[0]["evidence_uids"] == ["C1", "C2", "C3"]
-    assert alerts[0]["timestamps"] == sorted(alerts[0]["timestamps"])

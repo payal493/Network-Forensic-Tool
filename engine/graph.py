@@ -10,6 +10,7 @@ import networkx as nx
 import pandas as pd
 
 from pipeline.ingest import DEFAULT_LOG_DIRECTORY, read_zeek_json
+from pipeline.timestamps import parse_zeek_timestamp
 
 
 EDGE_ATTRIBUTES = (
@@ -83,10 +84,8 @@ def get_new_connections(
 
 
 def _connection_time(value: Any) -> datetime | None:
-    if value is None or pd.isna(value):
-        return None
-    timestamp = pd.to_datetime(value, errors="coerce", utc=True)
-    if pd.isna(timestamp):
+    timestamp = parse_zeek_timestamp(value)
+    if timestamp is None:
         return None
     return timestamp.to_pydatetime()
 

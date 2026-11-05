@@ -38,6 +38,7 @@ def _sample_result():
         "lateral_alerts": [],
         "exfil_alerts": [],
         "dns_alerts": [],
+        "flood_alerts": [],
         "graph": build_graph(connections),
         "timeline": [
             {

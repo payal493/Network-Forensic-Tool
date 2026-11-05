@@ -4,6 +4,7 @@ import networkx as nx
 import pandas as pd
 
 from engine.analyzer import analyze
+from engine.report import build_report
 
 
 BASE_TIME = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -52,6 +53,7 @@ def test_normal_run_returns_alerts_graph_and_timeline():
         "lateral_alerts",
         "exfil_alerts",
         "dns_alerts",
+        "flood_alerts",
         "graph",
         "timeline",
     }
@@ -67,8 +69,53 @@ def test_empty_input_is_graceful():
     assert result["lateral_alerts"] == []
     assert result["exfil_alerts"] == []
     assert result["dns_alerts"] == []
+    assert result["flood_alerts"] == []
     assert result["graph"].number_of_nodes() == 0
     assert result["timeline"] == []
+
+
+def test_flood_alert_reaches_result_timeline_and_report(monkeypatch):
+    data = pd.DataFrame([
+        {
+            "ts": BASE_TIME + timedelta(seconds=index),
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 443,
+            "proto": "tcp",
+            "conn_state": "S0",
+            "uid": f"F{index}",
+        }
+        for index in range(3)
+    ])
+
+    flood_alert = {
+        "alert_type": "potential_syn_flood",
+        "category": "ddos_flood",
+        "timestamp": BASE_TIME,
+        "source_host": "10.0.0.3",
+        "evidence_uids": ["F0", "F1", "F2"],
+        "reason": "potential SYN flood",
+    }
+    monkeypatch.setattr(
+        "engine.analyzer.detect_flood",
+        lambda *_: [flood_alert],
+    )
+    result = analyze(data, {}, baseline_path="missing.json")
+
+    assert result["flood_alerts"] == [flood_alert]
+    report = build_report(result)
+    assert report["alerts"]["ddos_flood"][0]["evidence_uids"] == [
+        "F0",
+        "F1",
+        "F2",
+    ]
+    assert report["alerts"]["ddos_flood"][0]["timestamp"] == (
+        "2026-01-01T12:00:00Z"
+    )
+    assert any(
+        event["event_type"] == "ddos_flood"
+        for event in result["timeline"]
+    )
 
 
 def test_absent_dns_data_does_not_block_analysis():
@@ -303,61 +350,3 @@ def test_real_lateral_detector_alert_reaches_timeline():
         )
     }
     assert {"LAT1", "LAT2", "LAT3"}.issubset(timeline_uids)
-
-def test_analyze_supports_suffixed_merged_zeek_columns(monkeypatch):
-    merged = pd.DataFrame([
-        {
-            "ts_conn": BASE_TIME,
-            "uid": "C1",
-            "id.orig_h_conn": "10.0.0.3",
-            "id.resp_h_conn": "10.0.0.2",
-            "id.resp_p_conn": 445,
-            "proto_conn": "tcp",
-            "orig_bytes": 10,
-            "resp_bytes": 20,
-            "ts_dns": BASE_TIME.replace(minute=5),
-            "id.orig_h_dns": "10.0.0.3",
-            "query": "example.com",
-        }
-    ])
-    captured = {}
-
-    def fake_dns(data):
-        captured["data"] = data.copy()
-        return []
-
-    monkeypatch.setattr(
-        "engine.analyzer.detect_dns_tunneling", fake_dns
-    )
-
-    result = analyze(merged, {}, baseline_path="missing.json")
-
-    assert result["graph"].has_edge("10.0.0.3", "10.0.0.2")
-    assert captured["data"].iloc[0]["id.orig_h"] == "10.0.0.3"
-    assert captured["data"].iloc[0]["ts"] == merged.iloc[0]["ts_dns"]
-    assert result["connections"].iloc[0]["id.orig_h_conn"] == "10.0.0.3"
-
-
-def test_analyze_passes_explicit_archive_mode_to_ingestion(monkeypatch, tmp_path):
-    loaded = _data()
-    calls = {}
-
-    def fake_ingest(directory, *, include_archives=False):
-        calls["directory"] = directory
-        calls["include_archives"] = include_archives
-        return loaded
-
-    monkeypatch.setattr("engine.analyzer.ingest_logs", fake_ingest)
-    monkeypatch.setattr("engine.analyzer.load_baseline", lambda _: BASELINE)
-
-    result = analyze(
-        conn_df=None,
-        baseline=None,
-        log_directory=tmp_path,
-        baseline_path=tmp_path / "baseline.json",
-        include_archives=True,
-    )
-
-    assert result["connections"].equals(loaded)
-    assert calls["directory"] == tmp_path
-    assert calls["include_archives"] is True

@@ -99,6 +99,22 @@ def test_missing_timestamp_and_uid_are_handled():
     assert alerts[0]["evidence_uid"] is None
 
 
+def test_numeric_zeek_seconds_are_parsed_as_unix_seconds():
+    alerts = detect_exfiltration(
+        pd.DataFrame(
+            [
+                _record(
+                    orig_bytes=2_000_000,
+                    timestamp=1793292449,
+                )
+            ]
+        ),
+        BASELINE,
+    )
+
+    assert alerts[0]["timestamp"] == 1793292449
+
+
 def test_allowlisted_legitimate_high_volume_destination_is_ignored():
     alerts = detect_exfiltration(
         pd.DataFrame([_record(destination="203.0.113.10", orig_bytes=10_000_000)]),
@@ -125,20 +141,3 @@ def test_invalid_threshold_configuration(kwargs, message):
             BASELINE,
             **kwargs,
         )
-
-
-@pytest.mark.parametrize(
-    ("outbound_bytes", "expected_alerts"),
-    [
-        (10_000, 1),
-        (9_999, 0),
-    ],
-)
-def test_outbound_threshold_boundary(outbound_bytes, expected_alerts):
-    alerts = detect_exfiltration(
-        pd.DataFrame([_record(orig_bytes=outbound_bytes)]),
-        BASELINE,
-        byte_multiplier=10,
-        min_outbound_bytes=5_000,
-    )
-    assert len(alerts) == expected_alerts

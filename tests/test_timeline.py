@@ -144,6 +144,50 @@ def test_empty_inputs_return_empty_timeline():
     assert build_timeline(pd.DataFrame(), [], [], []) == []
 
 
+def test_numeric_zeek_seconds_are_not_interpreted_as_nanoseconds():
+    events = build_timeline(
+        pd.DataFrame(
+            [
+                {
+                    "ts": 1793292449,
+                    "id.orig_h": "10.0.0.3",
+                    "id.resp_h": "10.0.0.2",
+                    "uid": "C1",
+                }
+            ]
+        )
+    )
+
+    assert events[0]["timestamp"] == pd.Timestamp(
+        "2026-10-29T16:47:29Z"
+    )
+
+
+def test_fractional_numeric_zeek_seconds_are_not_interpreted_as_nanoseconds():
+    events = build_timeline(
+        pd.DataFrame(
+            [
+                {
+                    "ts": 1793294493.612553,
+                    "id.orig_h": "10.0.0.3",
+                    "id.resp_h": "10.0.0.2",
+                    "uid": "C1",
+                }
+            ]
+        )
+    )
+
+    timestamp = events[0]["timestamp"]
+    assert timestamp.year == 2026
+    assert timestamp != pd.Timestamp(
+        "1970-01-01T00:00:01.793294493Z"
+    )
+    assert timestamp.strftime("%Y-%m-%dT%H:%M:%S") == (
+        "2026-10-29T17:21:33"
+    )
+    assert abs(timestamp.microsecond - 612553) <= 1
+
+
 def test_merged_dns_timestamp_column_is_supported():
     events = build_timeline(
         pd.DataFrame(

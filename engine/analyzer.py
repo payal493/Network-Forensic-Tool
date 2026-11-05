@@ -10,6 +10,7 @@ import pandas as pd
 
 from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
+from engine.detect_flood import detect_flood
 from engine.detect_lateral import detect_lateral_movement
 from engine.graph import build_graph
 from engine.timeline import build_timeline
@@ -25,6 +26,7 @@ class AnalysisResult(TypedDict):
     lateral_alerts: list[dict[str, Any]]
     exfil_alerts: list[dict[str, Any]]
     dns_alerts: list[dict[str, Any]]
+    flood_alerts: list[dict[str, Any]]
     graph: nx.DiGraph
     timeline: list[dict[str, Any]]
 
@@ -42,34 +44,18 @@ def _build_graph_safely(conn_df: pd.DataFrame) -> nx.DiGraph:
 
 
 def _normalize_connection_timestamp(conn_df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize merged Zeek connection fields without dropping original columns."""
+    """Provide ``ts`` from ``ts_conn`` without mutating the caller's frame."""
     normalized = conn_df.copy()
-
-    aliases = {
-        "id.orig_h": "id.orig_h_conn",
-        "id.resp_h": "id.resp_h_conn",
-        "id.resp_p": "id.resp_p_conn",
-        "proto": "proto_conn",
-    }
-    for target, source in aliases.items():
-        if target not in normalized.columns and source in normalized.columns:
-            normalized[target] = normalized[source]
-
     if "ts" not in normalized.columns and "ts_conn" in normalized.columns:
         normalized["ts"] = normalized["ts_conn"]
-
     return normalized
 
 
 def _dns_detector_input(conn_df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize DNS source and timestamp fields for the DNS detector."""
+    """Give DNS detection its DNS timestamp when merged logs provide one."""
     dns_input = conn_df.copy()
-
-    if "id.orig_h_dns" in dns_input.columns:
-        dns_input["id.orig_h"] = dns_input["id.orig_h_dns"]
     if "ts_dns" in dns_input.columns:
         dns_input["ts"] = dns_input["ts_dns"]
-
     return dns_input
 
 
@@ -85,7 +71,6 @@ def analyze(
     baseline: dict[str, dict[str, Any]] | None = None,
     log_directory: str | Path = DEFAULT_LOG_DIRECTORY,
     baseline_path: str | Path = DEFAULT_BASELINE_PATH,
-    include_archives: bool = False,
 ) -> AnalysisResult:
     """Run the existing analysis pipeline and return all analysis artifacts.
 
@@ -101,16 +86,9 @@ def analyze(
     :func:`engine.graph.build_graph`, and the combined timeline from
     :func:`engine.timeline.build_timeline`.
     """
-    if conn_df is None:
-        if include_archives:
-            connections = ingest_logs(
-                log_directory, include_archives=True
-            )
-        else:
-            # Preserve compatibility with existing callers and test doubles.
-            connections = ingest_logs(log_directory)
-    else:
-        connections = conn_df.copy()
+    connections = (
+        ingest_logs(log_directory) if conn_df is None else conn_df.copy()
+    )
     connections = _normalize_connection_timestamp(connections)
     profile = (
         _load_baseline(Path(baseline_path))
@@ -121,12 +99,14 @@ def analyze(
     lateral_alerts = detect_lateral_movement(connections, profile)
     exfil_alerts = detect_exfiltration(connections, profile)
     dns_alerts = detect_dns_tunneling(_dns_detector_input(connections))
+    flood_alerts = detect_flood(connections)
     graph = _build_graph_safely(connections)
     timeline = build_timeline(
         connections,
         lateral_alerts,
         exfil_alerts,
         dns_alerts,
+        flood_alerts,
     )
 
     return {
@@ -135,6 +115,7 @@ def analyze(
         "lateral_alerts": lateral_alerts,
         "exfil_alerts": exfil_alerts,
         "dns_alerts": dns_alerts,
+        "flood_alerts": flood_alerts,
         "graph": graph,
         "timeline": timeline,
     }

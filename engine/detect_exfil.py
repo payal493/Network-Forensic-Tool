@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from pipeline.baseline import is_internal
+from pipeline.timestamps import parse_zeek_timestamp
 
 
 DEFAULT_BYTE_MULTIPLIER = 10.0
@@ -17,10 +18,7 @@ DEFAULT_MIN_OUTBOUND_BYTES = 1_000_000
 
 def _parse_timestamp(value: object) -> pd.Timestamp | None:
     """Return a UTC timestamp, or ``None`` when the value is invalid."""
-    if value is None or pd.isna(value):
-        return None
-    parsed = pd.to_datetime(value, errors="coerce", utc=True)
-    return None if pd.isna(parsed) else parsed
+    return parse_zeek_timestamp(value)
 
 
 def _parse_bytes(value: object) -> float | None:

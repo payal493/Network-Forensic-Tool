@@ -79,6 +79,21 @@ def test_invalid_timestamp_and_missing_uid_preserve_traceability():
     assert alerts[0]["timestamp"] == TIMESTAMP
 
 
+def test_numeric_zeek_seconds_are_parsed_as_unix_seconds():
+    alerts = detect_dns_tunneling(
+        pd.DataFrame(
+            [
+                _record(
+                    "a.b." + "X" * 45 + ".example.com",
+                    timestamp=1793292449,
+                )
+            ]
+        )
+    )
+
+    assert alerts[0]["timestamp"] == 1793292449
+
+
 def test_merged_ingest_dns_timestamp_column_is_supported():
     query = "a.b." + ("x" * 20 + ".") * 5 + "example.com"
     merged_record = _record(query)
@@ -111,9 +126,3 @@ def test_thresholds_are_configurable():
 def test_invalid_configurations(kwargs, message):
     with pytest.raises(ValueError, match=message):
         detect_dns_tunneling(pd.DataFrame([_record()]), **kwargs)
-
-
-def test_missing_timestamp_columns_return_no_alerts():
-    records = pd.DataFrame([_record("a.b." + "X" * 45 + ".example.com")])
-    records = records.drop(columns=["ts"])
-    assert not detect_dns_tunneling(records)

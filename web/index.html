@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Network Forensic Triage</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Network Forensic Triage</h1>
+      <p class="subtitle">Evidence-led attack-path reconstruction dashboard.</p>
+    </div>
+    <div class="status-pill"><span id="health-dot"></span><span id="health-text">Connecting</span></div>
+  </header>
+
+  <main class="shell">
+    <section class="control-panel panel">
+      <div>
+        <h2>Select evidence</h2>
+        <p class="muted">Choose one configured Clean, HTTP, or Archived dataset to investigate.</p>
+      </div>
+      <div class="controls">
+        <label for="evidence-select">Evidence set</label>
+        <select id="evidence-select"><option>Loading evidence...</option></select>
+        <button id="run-analysis" type="button">Run Analysis</button>
+      </div>
+      <div class="live-controls">
+        <div class="live-actions">
+          <button id="start-monitoring" type="button">Start Monitoring</button>
+          <button id="stop-monitoring" class="button-secondary" type="button" disabled>Stop Monitoring</button>
+        </div>
+        <div id="live-status" class="live-status" aria-live="polite">Live monitoring: stopped</div>
+      </div>
+      <p id="message" class="message" role="status"></p>
+    </section>
+
+    <section id="results" class="hidden">
+      <div class="section-heading">
+        <div>
+          <h2 id="evidence-title">Analysis result</h2>
+          <p id="generated-at" class="muted"></p>
+        </div>
+        <button id="download-report" class="button-secondary" type="button">Download JSON report</button>
+      </div>
+
+      <section id="verdict-banner" class="verdict-banner" aria-live="polite"></section>
+      <div id="summary-cards" class="summary-grid"></div>
+      <div id="metadata" class="metadata-strip"></div>
+
+      <div class="content-grid">
+        <section class="panel">
+          <div class="panel-heading"><h3>Network graph</h3></div>
+          <svg id="graph" class="graph" viewBox="0 0 640 390" role="img" aria-label="Network graph"></svg>
+          <div id="graph-inspector" class="inspector empty-state">Select a node or directed edge to inspect available evidence.</div>
+        </section>
+
+        <section class="panel span-2">
+          <div class="panel-heading"><h3>Alert investigation</h3></div>
+          <div class="alert-panels">
+            <article><h4>Lateral movement</h4><p class="muted detector-help">New internal SMB/RDP destinations concentrated within the detector time window.</p><div id="lateral-alerts"></div></article>
+            <article><h4>Exfiltration</h4><p class="muted detector-help">Large outbound transfers to external destinations relative to the stored host baseline.</p><div id="exfil-alerts"></div></article>
+            <article><h4>DNS anomaly</h4><p class="muted detector-help">Multiple potential tunneling indicators in a normalized DNS query.</p><div id="dns-alerts"></div></article>
+            <article><h4>DDoS / SYN flood</h4><p class="muted detector-help">Potential TCP connection-rate or incomplete-connection anomaly; not proof of a DDoS attack.</p><div id="flood-alerts"></div></article>
+          </div>
+        </section>
+
+        <section class="panel span-3">
+          <div class="panel-heading"><h3>Connections</h3><span id="connection-count" class="muted"></span></div>
+          <label class="primary-filter">Search<input id="filter-search" type="search" placeholder="IP, protocol, UID..."></label>
+          <details class="advanced-filters">
+            <summary>More filters</summary>
+            <div class="filter-grid">
+              <label>Source IP<input id="filter-source" type="search" placeholder="10.0.0.3"></label>
+              <label>Destination IP<input id="filter-destination" type="search" placeholder="10.0.0.2"></label>
+              <label>Destination port<input id="filter-port" type="search" placeholder="443"></label>
+              <label>Protocol<input id="filter-protocol" type="search" placeholder="tcp"></label>
+              <label>Alert category<select id="filter-alert"><option value="">All categories</option><option value="lateral_movement">Lateral movement</option><option value="exfiltration">Exfiltration</option><option value="dns_anomaly">DNS anomaly</option><option value="ddos_flood">DDoS / SYN flood</option><option value="none">No alert association</option></select></label>
+            </div>
+          </details>
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th><button class="sort-button" data-sort="timestamp">Timestamp</button></th>
+                <th><button class="sort-button" data-sort="source_ip">Source IP</button></th>
+                <th><button class="sort-button" data-sort="destination_ip">Destination IP</button></th>
+                <th><button class="sort-button" data-sort="destination_port">Port</button></th>
+                <th><button class="sort-button" data-sort="protocol">Protocol</button></th>
+                <th>Bytes out / in</th><th>State</th><th>Alerts</th>
+              </tr></thead>
+              <tbody id="connection-rows"></tbody>
+            </table>
+          </div>
+          <p id="table-empty" class="empty-state hidden">No connection records match these filters.</p>
+        </section>
+
+        <section class="panel span-2">
+          <div class="panel-heading"><h3>Incident timeline</h3></div>
+          <details id="timeline-wrapper" class="timeline-wrapper">
+            <summary>Show connection timeline</summary>
+            <div id="timeline" class="timeline"></div>
+          </details>
+          <div id="timeline-inspector" class="inspector empty-state">Select a timeline event to inspect its underlying evidence.</div>
+        </section>
+
+        <section class="panel">
+          <h3>Timeline filter</h3>
+          <label>Event type<select id="filter-event-type"><option value="">All event types</option><option value="connection">Connection</option><option value="lateral_movement">Lateral movement</option><option value="exfiltration">Exfiltration</option><option value="dns_anomaly">DNS anomaly</option><option value="ddos_flood">DDoS / SYN flood</option></select></label>
+          <div class="alert-legend"><span><i class="dot dot-blue"></i>Connection evidence</span><span><i class="dot dot-red"></i>Detector alert</span></div>
+        </section>
+
+        <section class="panel span-3">
+          <details>
+            <summary>View raw report</summary>
+            <pre id="report-details" class="report-details"></pre>
+          </details>
+        </section>
+      </div>
+      <p class="limitations">Zero alerts do not prove that a dataset is benign.</p>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
