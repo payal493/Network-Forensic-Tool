@@ -7,17 +7,11 @@ from typing import Any
 
 import pandas as pd
 
+from pipeline.timestamps import parse_zeek_timestamp
+
 
 def _parse_timestamp(value: object) -> pd.Timestamp | None:
-    if value is None:
-        return None
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        return None
-    parsed = pd.to_datetime(value, errors="coerce", utc=True)
-    return None if pd.isna(parsed) else parsed
+    return parse_zeek_timestamp(value)
 
 
 def _first_timestamp(values: object) -> pd.Timestamp | None:
@@ -86,9 +80,11 @@ def _alert_event(
         return None
 
     lateral = event_type == "lateral_movement"
+    flood = event_type == "ddos_flood"
+    brute_force = event_type == "brute_force"
     evidence = (
         alert.get("evidence_uids")
-        if lateral
+        if event_type in {"lateral_movement", "ddos_flood", "brute_force"}
         else alert.get("evidence_uid")
     )
     event = {
@@ -110,6 +106,17 @@ def _alert_event(
         event["outbound_bytes"] = alert["outbound_bytes"]
     elif "anomaly_indicators" in alert:
         event["anomaly_indicators"] = alert["anomaly_indicators"]
+    elif flood:
+        event["destination_port"] = alert.get("destination_port")
+        event["connection_count"] = alert.get("connection_count")
+        event["incomplete_connection_count"] = alert.get(
+            "incomplete_connection_count"
+        )
+        event["detection_window"] = alert.get("detection_window")
+    elif brute_force:
+        event["destination_port"] = alert.get("destination_port")
+        event["attempt_count"] = alert.get("attempt_count")
+        event["detection_window"] = alert.get("detection_window")
     return event
 
 
@@ -134,6 +141,8 @@ def build_timeline(
     lateral_alerts: Iterable[Mapping[str, Any]] | None = None,
     exfil_alerts: Iterable[Mapping[str, Any]] | None = None,
     dns_alerts: Iterable[Mapping[str, Any]] | None = None,
+    flood_alerts: Iterable[Mapping[str, Any]] | None = None,
+    brute_force_alerts: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build a chronological timeline from records and existing alerts.
 
@@ -146,12 +155,16 @@ def build_timeline(
     events.extend(_alert_events(lateral_alerts, "lateral_movement"))
     events.extend(_alert_events(exfil_alerts, "exfiltration"))
     events.extend(_alert_events(dns_alerts, "dns_anomaly"))
+    events.extend(_alert_events(flood_alerts, "ddos_flood"))
+    events.extend(_alert_events(brute_force_alerts, "brute_force"))
 
     event_order = {
         "connection": 0,
         "lateral_movement": 1,
         "exfiltration": 2,
         "dns_anomaly": 3,
+        "ddos_flood": 4,
+        "brute_force": 5,
     }
     events.sort(
         key=lambda event: (

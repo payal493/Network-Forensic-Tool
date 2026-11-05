@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from pipeline.baseline import is_internal
+from pipeline.timestamps import parse_zeek_timestamp
 
 
 DEFAULT_TARGET_THRESHOLD = 3
@@ -20,12 +21,7 @@ _PROTOCOL_PORTS = {
 
 
 def _parse_timestamp(value: object) -> pd.Timestamp | None:
-    if value is None or pd.isna(value):
-        return None
-    parsed = pd.to_datetime(value, errors="coerce", utc=True)
-    if pd.isna(parsed):
-        return None
-    return parsed
+    return parse_zeek_timestamp(value)
 
 
 def _port(value: object) -> int | None:

@@ -4,6 +4,7 @@ import networkx as nx
 import pandas as pd
 
 from engine.analyzer import analyze
+from engine.report import build_report
 
 
 BASE_TIME = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
@@ -52,6 +53,8 @@ def test_normal_run_returns_alerts_graph_and_timeline():
         "lateral_alerts",
         "exfil_alerts",
         "dns_alerts",
+        "flood_alerts",
+        "brute_force_alerts",
         "graph",
         "timeline",
     }
@@ -67,8 +70,94 @@ def test_empty_input_is_graceful():
     assert result["lateral_alerts"] == []
     assert result["exfil_alerts"] == []
     assert result["dns_alerts"] == []
+    assert result["flood_alerts"] == []
+    assert result["brute_force_alerts"] == []
     assert result["graph"].number_of_nodes() == 0
     assert result["timeline"] == []
+
+
+def test_flood_alert_reaches_result_timeline_and_report(monkeypatch):
+    data = pd.DataFrame([
+        {
+            "ts": BASE_TIME + timedelta(seconds=index),
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 443,
+            "proto": "tcp",
+            "conn_state": "S0",
+            "uid": f"F{index}",
+        }
+        for index in range(3)
+    ])
+
+    flood_alert = {
+        "alert_type": "potential_syn_flood",
+        "category": "ddos_flood",
+        "timestamp": BASE_TIME,
+        "source_host": "10.0.0.3",
+        "evidence_uids": ["F0", "F1", "F2"],
+        "reason": "potential SYN flood",
+    }
+    monkeypatch.setattr(
+        "engine.analyzer.detect_flood",
+        lambda *_: [flood_alert],
+    )
+    result = analyze(data, {}, baseline_path="missing.json")
+
+    assert result["flood_alerts"] == [flood_alert]
+    report = build_report(result)
+    assert report["alerts"]["ddos_flood"][0]["evidence_uids"] == [
+        "F0",
+        "F1",
+        "F2",
+    ]
+    assert report["alerts"]["ddos_flood"][0]["timestamp"] == (
+        "2026-01-01T12:00:00Z"
+    )
+    assert any(
+        event["event_type"] == "ddos_flood"
+        for event in result["timeline"]
+    )
+
+
+def test_brute_force_alert_reaches_result_timeline_and_report(monkeypatch):
+    data = pd.DataFrame([
+        {
+            "ts": BASE_TIME,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 22,
+            "proto": "tcp",
+            "conn_state": "S0",
+            "uid": "B0",
+        }
+    ])
+    brute_force_alert = {
+        "alert_type": "potential_brute_force",
+        "category": "brute_force",
+        "timestamp": BASE_TIME,
+        "source_host": "10.0.0.3",
+        "destination_ip": "10.0.0.2",
+        "destination_port": 22,
+        "attempt_count": 10,
+        "evidence_uids": ["B0"],
+        "reason": "potential brute-force activity",
+    }
+    monkeypatch.setattr(
+        "engine.analyzer.detect_bruteforce",
+        lambda *_: [brute_force_alert],
+    )
+
+    result = analyze(data, {}, baseline_path="missing.json")
+    report = build_report(result)
+
+    assert result["brute_force_alerts"] == [brute_force_alert]
+    assert any(
+        event["event_type"] == "brute_force"
+        and event["evidence_uid"] == ["B0"]
+        for event in result["timeline"]
+    )
+    assert report["alerts"]["brute_force"][0]["evidence_uids"] == ["B0"]
 
 
 def test_absent_dns_data_does_not_block_analysis():

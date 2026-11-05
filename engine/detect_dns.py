@@ -10,6 +10,8 @@ from typing import Any
 
 import pandas as pd
 
+from pipeline.timestamps import parse_zeek_timestamp
+
 
 DEFAULT_MAX_QUERY_LENGTH = 100
 DEFAULT_MIN_SUSPICIOUS_LABEL_LENGTH = 20
@@ -22,10 +24,7 @@ _DOMAIN_PATTERN = re.compile(
 
 def _parse_timestamp(value: object) -> pd.Timestamp | None:
     """Return a UTC timestamp, or ``None`` for missing or invalid values."""
-    if value is None or pd.isna(value):
-        return None
-    parsed = pd.to_datetime(value, errors="coerce", utc=True)
-    return None if pd.isna(parsed) else parsed
+    return parse_zeek_timestamp(value)
 
 
 def _normalize_query(value: object) -> str | None:

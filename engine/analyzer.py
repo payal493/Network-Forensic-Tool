@@ -10,6 +10,8 @@ import pandas as pd
 
 from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
+from engine.detect_flood import detect_flood
+from engine.detect_bruteforce import detect_bruteforce
 from engine.detect_lateral import detect_lateral_movement
 from engine.graph import build_graph
 from engine.timeline import build_timeline
@@ -25,6 +27,8 @@ class AnalysisResult(TypedDict):
     lateral_alerts: list[dict[str, Any]]
     exfil_alerts: list[dict[str, Any]]
     dns_alerts: list[dict[str, Any]]
+    flood_alerts: list[dict[str, Any]]
+    brute_force_alerts: list[dict[str, Any]]
     graph: nx.DiGraph
     timeline: list[dict[str, Any]]
 
@@ -97,12 +101,16 @@ def analyze(
     lateral_alerts = detect_lateral_movement(connections, profile)
     exfil_alerts = detect_exfiltration(connections, profile)
     dns_alerts = detect_dns_tunneling(_dns_detector_input(connections))
+    flood_alerts = detect_flood(connections)
+    brute_force_alerts = detect_bruteforce(connections)
     graph = _build_graph_safely(connections)
     timeline = build_timeline(
         connections,
         lateral_alerts,
         exfil_alerts,
         dns_alerts,
+        flood_alerts,
+        brute_force_alerts,
     )
 
     return {
@@ -111,6 +119,8 @@ def analyze(
         "lateral_alerts": lateral_alerts,
         "exfil_alerts": exfil_alerts,
         "dns_alerts": dns_alerts,
+        "flood_alerts": flood_alerts,
+        "brute_force_alerts": brute_force_alerts,
         "graph": graph,
         "timeline": timeline,
     }
