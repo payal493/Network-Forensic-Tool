@@ -37,7 +37,7 @@ def test_reads_plain_zeek_json_and_converts_timestamp(tmp_path):
 
 def test_reads_gzip_zeek_json_and_converts_timestamp(tmp_path):
     path = _write_gzip_jsonl(
-        tmp_path / "conn.20:00:00-21:00:00.log.gz",
+        tmp_path / "conn.200000-210000.log.gz",
         [{"uid": "C1", "ts": 1760000000}],
     )
 
@@ -83,15 +83,15 @@ def test_missing_connection_log_raises_clear_error(tmp_path):
 
 def test_archive_mode_reads_only_selected_directory_archives(tmp_path):
     _write_gzip_jsonl(
-        tmp_path / "conn.20:00:00-21:00:00.log.gz",
+        tmp_path / "conn.200000-210000.log.gz",
         [{"uid": "C1", "ts": 1760000000, "id.orig_h": "10.0.0.3"}],
     )
     _write_gzip_jsonl(
-        tmp_path / "conn.21:00:00-22:00:00.log.gz",
+        tmp_path / "conn.210000-220000.log.gz",
         [{"uid": "C2", "ts": 1760003600, "id.orig_h": "10.0.0.4"}],
     )
     _write_gzip_jsonl(
-        tmp_path / "dns.20:00:00-21:00:00.log.gz",
+        tmp_path / "dns.200000-210000.log.gz",
         [{"uid": "C1", "ts": 1760000000, "query": "example.com"}],
     )
     # Plain logs must not be mixed into explicit archive mode.
@@ -106,7 +106,7 @@ def test_archive_mode_reads_only_selected_directory_archives(tmp_path):
 
 def test_archive_mode_without_dns_archives_returns_connections(tmp_path, capsys):
     _write_gzip_jsonl(
-        tmp_path / "conn.20:00:00-21:00:00.log.gz",
+        tmp_path / "conn.200000-210000.log.gz",
         [{"uid": "C1", "ts": 1760000000}],
     )
 
