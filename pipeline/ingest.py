@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 from pathlib import Path
 from typing import Union
 
@@ -13,7 +15,7 @@ PathLike = Union[str, Path]
 
 
 def _convert_timestamp_column(frame: pd.DataFrame) -> pd.DataFrame:
-    """Convert Zeek's epoch-second ``ts`` column to UTC datetimes."""
+    """Convert Zeek's epoch-second ts column to UTC datetimes."""
     if "ts" not in frame.columns:
         return frame
 
@@ -22,46 +24,54 @@ def _convert_timestamp_column(frame: pd.DataFrame) -> pd.DataFrame:
         frame["ts"] = pd.to_datetime(converted, unit="s", utc=True)
     else:
         frame["ts"] = pd.to_datetime(frame["ts"], errors="coerce", utc=True)
+
     return frame
 
 
 def read_zeek_json(path: PathLike) -> pd.DataFrame:
-    """Read one newline-delimited Zeek JSON log into a DataFrame.
-
-    Zeek writes timestamps as Unix epoch seconds. The ``ts`` column, when
-    present, is returned as a timezone-aware UTC datetime column.
-    """
+    """Read plain or gzip-compressed newline-delimited Zeek JSON."""
     log_path = Path(path)
+
     if not log_path.is_file():
         raise FileNotFoundError(f"Zeek log file not found: {log_path}")
 
     try:
-        frame = pd.read_json(log_path, lines=True)
-    except ValueError as exc:
-        raise ValueError(f"Could not parse Zeek JSON log: {log_path}") from exc
+        if log_path.suffix == ".gz":
+            records = []
+
+            with gzip.open(log_path, "rt", encoding="utf-8") as stream:
+                for line in stream:
+                    # Zeek archive files may contain NUL padding.
+                    line = line.replace("\x00", "").strip()
+
+                    if not line:
+                        continue
+
+                    records.append(json.loads(line))
+
+            frame = pd.DataFrame(records)
+        else:
+            frame = pd.read_json(log_path, lines=True)
+
+    except (ValueError, OSError, EOFError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"Could not parse Zeek JSON log: {log_path}"
+        ) from exc
 
     return _convert_timestamp_column(frame)
 
 
-def ingest_logs(log_directory: PathLike = DEFAULT_LOG_DIRECTORY) -> pd.DataFrame:
-    """Load ``conn.log`` and ``dns.log`` and correlate records by ``uid``.
-
-    The connection log is the primary table, so connections without a
-    matching DNS record are retained. If a DNS UID has multiple records,
-    the corresponding connection appears once for each matching DNS record.
-    """
-    directory = Path(log_directory)
-    conn = read_zeek_json(directory / "conn.log")
-
+def _merge_connection_dns(
+    conn: pd.DataFrame,
+    dns: pd.DataFrame | None,
+    conn_path: Path,
+    dns_path: Path,
+) -> pd.DataFrame:
     if "uid" not in conn.columns:
-        raise ValueError(f"Missing required 'uid' column in {directory / 'conn.log'}")
+        raise ValueError(f"Missing required 'uid' column in {conn_path}")
 
-    dns_path = directory / "dns.log"
-    if not dns_path.is_file():
-        print("Warning: dns.log not found, returning conn.log only")
+    if dns is None:
         return conn
-
-    dns = read_zeek_json(dns_path)
 
     if "uid" not in dns.columns:
         raise ValueError(f"Missing required 'uid' column in {dns_path}")
@@ -73,6 +83,56 @@ def ingest_logs(log_directory: PathLike = DEFAULT_LOG_DIRECTORY) -> pd.DataFrame
         suffixes=("_conn", "_dns"),
         sort=False,
     )
+
+
+def ingest_logs(
+    log_directory: PathLike = DEFAULT_LOG_DIRECTORY,
+    include_archives: bool = False,
+) -> pd.DataFrame:
+    """Load Zeek connection and DNS logs, optionally from gzip archives."""
+    directory = Path(log_directory)
+
+    if include_archives:
+        conn_paths = sorted(directory.glob("conn.*.log.gz"))
+        dns_paths = sorted(directory.glob("dns.*.log.gz"))
+
+        if not conn_paths:
+            raise FileNotFoundError(
+                f"No conn.*.log.gz archives found in {directory}"
+            )
+
+        conn_frames = [read_zeek_json(path) for path in conn_paths]
+        conn = pd.concat(conn_frames, ignore_index=True)
+
+        if dns_paths:
+            dns_frames = [read_zeek_json(path) for path in dns_paths]
+            dns = pd.concat(dns_frames, ignore_index=True)
+        else:
+            print("Warning: no dns.*.log.gz archives found")
+            dns = None
+
+        return _merge_connection_dns(
+            conn,
+            dns,
+            conn_paths[0],
+            dns_paths[0] if dns_paths else directory / "dns.*.log.gz",
+        )
+
+    conn_path = directory / "conn.log"
+    conn = read_zeek_json(conn_path)
+
+    if not conn_path.is_file():
+        raise FileNotFoundError(f"Zeek log file not found: {conn_path}")
+
+    dns_path = directory / "dns.log"
+
+    if not dns_path.is_file():
+        print("Warning: dns.log not found, returning conn.log only")
+        dns = None
+    else:
+        dns = read_zeek_json(dns_path)
+
+    return _merge_connection_dns(conn, dns, conn_path, dns_path)
 
 
 __all__ = ["DEFAULT_LOG_DIRECTORY", "ingest_logs", "read_zeek_json"]

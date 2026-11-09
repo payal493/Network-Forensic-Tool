@@ -212,7 +212,7 @@ class LiveMonitor:
                 alerts["lateral_movement"],
                 alerts["exfiltration"],
                 alerts["dns_anomaly"],
-                None,
+                alerts["ddos_flood"],
                 alerts["brute_force"],
             )
             report = build_report({

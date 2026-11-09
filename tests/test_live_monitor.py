@@ -95,7 +95,6 @@ def test_monitor_uses_rolling_window_and_suppresses_duplicate_alerts(tmp_path):
         "C1", "C2", "C3"
     ]
 
-
 def test_monitor_reports_brute_force_alert_and_suppresses_duplicates(tmp_path):
     records = [
         {

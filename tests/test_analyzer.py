@@ -119,7 +119,6 @@ def test_flood_alert_reaches_result_timeline_and_report(monkeypatch):
         for event in result["timeline"]
     )
 
-
 def test_brute_force_alert_reaches_result_timeline_and_report(monkeypatch):
     data = pd.DataFrame([
         {
