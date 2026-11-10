@@ -4,6 +4,9 @@ import time
 from http.client import HTTPConnection
 from pathlib import Path
 
+import networkx as nx
+import pandas as pd
+
 from web.server import DashboardService, parse_evidence_specs
 from web.server import create_server
 
@@ -61,6 +64,60 @@ def test_dashboard_service_uses_existing_analyzer_and_report_builder(tmp_path):
     assert response["metadata"]["detectors"]["dns_anomaly"]["status"] == "skipped"
     assert response["metadata"]["detectors"]["ddos_flood"]["status"] == "skipped"
     assert response["metadata"]["detectors"]["brute_force"]["status"] == "skipped"
+
+
+def test_dashboard_historical_response_preserves_brute_force_alert_data(
+    tmp_path,
+    monkeypatch,
+):
+    evidence_path = tmp_path / "brute-force-capture"
+    _write_conn_log(evidence_path)
+    entries = parse_evidence_specs([f"http={evidence_path}"])
+    alert = {
+        "alert_type": "potential_brute_force",
+        "category": "brute_force",
+        "source_host": "10.0.0.3",
+        "destination_ip": "10.0.0.2",
+        "destination_port": 22,
+        "attempt_count": 10,
+        "confidence": 0.9,
+        "timestamp": 1791547200,
+        "evidence_uids": ["B0"],
+        "reason": "potential brute-force activity",
+    }
+    connections = pd.DataFrame([{
+        "ts": 1791547200,
+        "uid": "B0",
+        "id.orig_h": "10.0.0.3",
+        "id.resp_h": "10.0.0.2",
+        "id.resp_p": 22,
+        "proto": "tcp",
+        "conn_state": "S0",
+    }])
+    monkeypatch.setattr(
+        "web.server.analyze",
+        lambda **_: {
+            "connections": connections,
+            "baseline": {},
+            "lateral_alerts": [],
+            "exfil_alerts": [],
+            "dns_alerts": [],
+            "flood_alerts": [],
+            "brute_force_alerts": [alert],
+            "graph": nx.DiGraph(),
+            "timeline": [],
+        },
+    )
+
+    response = DashboardService(
+        entries,
+        tmp_path / "missing-baseline.json",
+    ).analyze_evidence("evidence-0")
+
+    assert response["metadata"]["alert_count"] == 1
+    assert response["metadata"]["detectors"]["brute_force"]["alert_count"] == 1
+    assert response["report"]["summary"]["brute_force_alert_count"] == 1
+    assert response["report"]["alerts"]["brute_force"] == [alert]
 
 
 def test_evidence_specs_reject_invalid_directory(tmp_path):
@@ -241,6 +298,17 @@ def test_dashboard_frontend_contains_live_controls_and_event_handlers():
     assert "ddos_flood" in app
     assert 'id="brute-force-alerts"' in html
     assert "brute_force" in app
+    assert '["brute_force_alert_count", "Brute Force Alerts"]' in app
+    for field in (
+        "Source IP",
+        "Destination IP",
+        "Destination port",
+        "Attempts",
+        "Confidence",
+    ):
+        assert field in app
+    assert 'JSON.stringify(alert, null, 2)' in app
+    assert "renderAlerts(report)" in app
     assert 'new EventSource("/api/live/events")' in app
     for event_name in ("status", "new-record", "alert", "error", "heartbeat"):
         assert f'"{event_name}"' in app

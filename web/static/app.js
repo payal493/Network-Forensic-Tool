@@ -209,6 +209,7 @@ function renderSummary(summary) {
     ["lateral_alert_count", "Lateral alerts"],
     ["exfil_alert_count", "Exfiltration alerts"],
     ["dns_alert_count", "DNS alerts"],
+    ["brute_force_alert_count", "Brute Force Alerts"],
     ["graph_edge_count", "Graph edges"],
   ];
   clearAndAppend(document.querySelector("#summary-cards"), metrics.map(([key, label]) => {
@@ -410,14 +411,38 @@ function alertEvidence(alert, category) {
   block.className = "alert-card";
   block.dataset.alertKey = alertKey(alert, category);
 
+  renderAlertCard(block, alert, category);
+  return block;
+}
+
+function renderAlertCard(block, alert, category) {
+  block.replaceChildren();
+
   const summary = document.createElement("summary");
   summary.textContent = `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, category)}`;
+  block.append(summary);
+
+  if (category === "brute_force") {
+    const fields = document.createElement("div");
+    fields.className = "alert-fields";
+    [
+      ["Source IP", alert.source_host],
+      ["Destination IP", alert.destination_ip],
+      ["Destination port", alert.destination_port],
+      ["Attempts", alert.attempt_count],
+      ["Confidence", alert.confidence],
+    ].forEach(([label, value]) => {
+      if (value === null || value === undefined || value === "") return;
+      const field = document.createElement("div");
+      field.textContent = `${label}: ${value}`;
+      fields.append(field);
+    });
+    block.append(fields);
+  }
 
   const body = document.createElement("pre");
   body.textContent = JSON.stringify(alert, null, 2);
-
-  block.append(summary, body);
-  return block;
+  block.append(body);
 }
 
 function renderAlerts(report) {
@@ -454,9 +479,7 @@ function renderAlerts(report) {
 
       if (card) {
         existingCards.delete(key);
-        card.querySelector("summary").textContent =
-          `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, id)}`;
-        card.querySelector("pre").textContent = JSON.stringify(alert, null, 2);
+        renderAlertCard(card, alert, detectorKey);
       } else {
         card = alertEvidence(alert, id);
         target.append(card);
