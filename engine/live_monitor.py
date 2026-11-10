@@ -320,15 +320,24 @@ class LiveMonitor:
         for alert in found:
             alert = _attach_evidence_records(alert, frame)
             fingerprint = _alert_fingerprint(key, alert)
-            if fingerprint not in self._alert_keys[key]:
-                if len(self._alerts[key]) == self.max_alerts:
-                    expired = self._alerts[key].popleft()
-                    self._alert_keys[key].discard(
-                        _alert_fingerprint(key, expired)
-                    )
-                self._alert_keys[key].add(fingerprint)
-                self._alerts[key].append(alert)
-                new_count += 1
+
+            if fingerprint in self._alert_keys[key]:
+                if key == "ddos_flood":
+                    for index, existing in enumerate(self._alerts[key]):
+                        if _alert_fingerprint(key, existing) == fingerprint:
+                            self._alerts[key][index] = alert
+                            break
+                continue
+
+            if len(self._alerts[key]) == self.max_alerts:
+                expired = self._alerts[key].popleft()
+                self._alert_keys[key].discard(
+                    _alert_fingerprint(key, expired)
+                )
+
+            self._alert_keys[key].add(fingerprint)
+            self._alerts[key].append(alert)
+            new_count += 1
         self._detector_statuses[key] = {
             "status": "completed",
             "label": self._detector_statuses[key]["label"],
@@ -403,20 +412,32 @@ def _build_graph(frame: pd.DataFrame) -> Any:
 
 
 def _alert_fingerprint(detector: str, alert: Mapping[str, Any]) -> str:
-    evidence = {
-        "detector": detector,
-        "source_host": alert.get("source_host"),
-        "destination_ip": alert.get("destination_ip"),
-        "targets": alert.get("targets"),
-        "protocol": alert.get("protocol"),
-        "timestamps": alert.get("timestamps", alert.get("timestamp")),
-        "evidence_uids": alert.get(
-            "evidence_uids",
-            alert.get("evidence_uid"),
-        ),
-        "evidence_records": alert.get("evidence_records"),
-    }
-    encoded = json.dumps(evidence, sort_keys=True, default=str)
+    if detector == "ddos_flood":
+        identity = {
+            "detector": detector,
+            "alert_type": alert.get("alert_type"),
+            "source_host": alert.get("source_host"),
+            "destination_ip": alert.get("destination_ip"),
+            "destination_port": alert.get("destination_port"),
+            "protocol": alert.get("protocol"),
+            "burst_start": alert.get("detection_window", {}).get("start"),
+        }
+    else:
+        identity = {
+            "detector": detector,
+            "source_host": alert.get("source_host"),
+            "destination_ip": alert.get("destination_ip"),
+            "targets": alert.get("targets"),
+            "protocol": alert.get("protocol"),
+            "timestamps": alert.get("timestamps", alert.get("timestamp")),
+            "evidence_uids": alert.get(
+                "evidence_uids",
+                alert.get("evidence_uid"),
+            ),
+            "evidence_records": alert.get("evidence_records"),
+        }
+
+    encoded = json.dumps(identity, sort_keys=True, default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 

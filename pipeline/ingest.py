@@ -76,11 +76,16 @@ def _merge_connection_dns(
     if "uid" not in dns.columns:
         raise ValueError(f"Missing required 'uid' column in {dns_path}")
 
+    # Preserve connection fields and add DNS-only fields.
+    dns_columns = [
+        column for column in dns.columns
+        if column not in conn.columns or column == "uid"
+    ]
+
     return conn.merge(
-        dns,
+        dns[dns_columns],
         on="uid",
         how="left",
-        suffixes=("_conn", "_dns"),
         sort=False,
     )
 

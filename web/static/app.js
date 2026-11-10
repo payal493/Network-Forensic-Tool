@@ -129,7 +129,16 @@ function setLiveStatus(snapshot) {
   liveStatus.className = `live-status ${stateText}`;
   startMonitoringButton.disabled = stateText === "running" || stateText === "stopping";
   stopMonitoringButton.disabled = stateText !== "running" && stateText !== "stopping";
-  if (snapshot.last_error) setMessage(snapshot.last_error);
+  if (snapshot.last_error) {
+    setMessage(snapshot.last_error);
+  } else if (
+    snapshot.state === "running" &&
+    snapshot.ingestion_status === "completed" &&
+    (!snapshot.ingest_errors || snapshot.ingest_errors.length === 0) &&
+    message.textContent.includes("conn.log is unavailable")
+  ) {
+    setMessage("");
+  }
 }
 
 function applyLiveSnapshot(snapshot) {
@@ -177,9 +186,8 @@ function connectLiveEvents() {
       if (eventName === "heartbeat") return;
       try {
         const data = JSON.parse(event.data);
-        if (eventName === "error") {
-          setMessage((data.errors || [data.error || "Live monitoring error"]).join("; "));
-        }
+        // Resolve SSE errors against the latest backend snapshot.
+        // Do not display potentially stale event payloads directly.
         state.live.refresh = state.live.refresh
           .catch(() => undefined)
           .then(() => refreshLiveSnapshot());
@@ -389,13 +397,25 @@ function inspectTimelineEvent(event) {
   inspector.append(heading, details);
 }
 
+function alertKey(alert, category) {
+  const identity = alert.evidence_uid ||
+    (alert.evidence_records || []).map(item => item.uid).filter(Boolean).join(",") ||
+    `${alert.source_host || ""}|${alert.queried_domain || ""}|${alert.timestamp || ""}`;
+
+  return `${category}:${identity}`;
+}
+
 function alertEvidence(alert, category) {
   const block = document.createElement("details");
   block.className = "alert-card";
+  block.dataset.alertKey = alertKey(alert, category);
+
   const summary = document.createElement("summary");
   summary.textContent = `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, category)}`;
+
   const body = document.createElement("pre");
   body.textContent = JSON.stringify(alert, null, 2);
+
   block.append(summary, body);
   return block;
 }
@@ -409,8 +429,15 @@ function renderAlerts(report) {
     ["flood-alerts", report.alerts.ddos_flood, "ddos_flood"],
     ["brute-force-alerts", report.alerts.brute_force, "brute_force"],
   ];
+
   alertGroups.forEach(([id, alerts, detectorKey]) => {
     const target = document.querySelector(`#${id}`);
+
+    const existingCards = new Map(
+      [...target.querySelectorAll("details.alert-card")]
+        .map(card => [card.dataset.alertKey, card])
+    );
+
     if (!alerts.length) {
       const status = statuses[detectorKey];
       target.textContent = status.status === "skipped"
@@ -420,7 +447,23 @@ function renderAlerts(report) {
           : "Detector completed successfully and returned no alerts. This does not establish that the dataset is benign.";
       return;
     }
-    clearAndAppend(target, alerts.map(alert => alertEvidence(alert, id)));
+
+    for (const alert of alerts) {
+      const key = alertKey(alert, id);
+      let card = existingCards.get(key);
+
+      if (card) {
+        existingCards.delete(key);
+        card.querySelector("summary").textContent =
+          `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, id)}`;
+        card.querySelector("pre").textContent = JSON.stringify(alert, null, 2);
+      } else {
+        card = alertEvidence(alert, id);
+        target.append(card);
+      }
+    }
+
+    existingCards.forEach(card => card.remove());
   });
 }
 

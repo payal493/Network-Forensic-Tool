@@ -2,6 +2,8 @@ import json
 import threading
 import time
 
+import pandas as pd
+
 from engine.live_monitor import LiveMonitor
 from pipeline.live_ingest import IncrementalZeekReader
 
@@ -284,3 +286,136 @@ def test_malformed_records_are_reported_as_ingestion_failure(tmp_path):
     assert snapshot["ingestion_status"] == "failed"
     assert snapshot["ingest_errors"]
     assert [record["uid"] for record in snapshot["connections"]] == ["VALID"]
+
+
+def test_ddos_alert_updates_same_burst_instead_of_duplicating(
+    tmp_path,
+    monkeypatch,
+):
+    monitor = LiveMonitor(
+        tmp_path,
+        baseline=BASELINE,
+        start_position="beginning",
+    )
+
+    alerts = [
+        {
+            "alert_type": "potential_syn_flood",
+            "category": "ddos_flood",
+            "source_host": "10.0.0.3",
+            "destination_ip": "10.0.0.2",
+            "destination_port": 80,
+            "protocol": "tcp",
+            "connection_count": 20,
+            "incomplete_connection_count": 20,
+            "timestamp": 1791547210,
+            "detection_window": {
+                "start": 1791547200,
+                "end": 1791547210,
+            },
+            "evidence_uids": ["A"],
+            "confidence": 0.30,
+        },
+        {
+            "alert_type": "potential_syn_flood",
+            "category": "ddos_flood",
+            "source_host": "10.0.0.3",
+            "destination_ip": "10.0.0.2",
+            "destination_port": 80,
+            "protocol": "tcp",
+            "connection_count": 21,
+            "incomplete_connection_count": 21,
+            "timestamp": 1791547211,
+            "detection_window": {
+                "start": 1791547200,
+                "end": 1791547211,
+            },
+            "evidence_uids": ["A", "B"],
+            "confidence": 0.31,
+        },
+        {
+            "alert_type": "potential_syn_flood",
+            "category": "ddos_flood",
+            "source_host": "10.0.0.3",
+            "destination_ip": "10.0.0.2",
+            "destination_port": 80,
+            "protocol": "tcp",
+            "connection_count": 20,
+            "incomplete_connection_count": 20,
+            "timestamp": 1791547275,
+            "detection_window": {
+                "start": 1791547265,
+                "end": 1791547275,
+            },
+            "evidence_uids": ["C"],
+            "confidence": 0.30,
+        },
+    ]
+
+    current = {"alert": alerts[0]}
+
+    monkeypatch.setattr(
+        "engine.live_monitor._detector_for",
+        lambda key: lambda frame: [current["alert"]],
+    )
+
+    required = {
+        "ts", "id.orig_h", "id.resp_h",
+        "id.resp_p", "proto", "conn_state",
+    }
+
+    first_frame = pd.DataFrame([
+        {
+            "uid": "A",
+            "ts": 1791547210,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 80,
+            "proto": "tcp",
+            "conn_state": "RSTO",
+        }
+    ])
+    monitor._run_detector("ddos_flood", required, first_frame)
+
+    current["alert"] = alerts[1]
+    second_frame = pd.DataFrame([
+        {
+            "uid": "A",
+            "ts": 1791547210,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 80,
+            "proto": "tcp",
+            "conn_state": "RSTO",
+        },
+        {
+            "uid": "B",
+            "ts": 1791547211,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 80,
+            "proto": "tcp",
+            "conn_state": "RSTO",
+        },
+    ])
+    monitor._run_detector("ddos_flood", required, second_frame)
+
+    assert len(monitor._alerts["ddos_flood"]) == 1
+    assert monitor._alerts["ddos_flood"][0]["connection_count"] == 21
+    assert monitor._alerts["ddos_flood"][0]["evidence_uids"] == ["A", "B"]
+
+    current["alert"] = alerts[2]
+    third_frame = pd.DataFrame([
+        {
+            "uid": "C",
+            "ts": 1791547275,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 80,
+            "proto": "tcp",
+            "conn_state": "RSTO",
+        }
+    ])
+    monitor._run_detector("ddos_flood", required, third_frame)
+
+    assert len(monitor._alerts["ddos_flood"]) == 2
