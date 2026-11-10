@@ -227,9 +227,9 @@ function renderSummary(summary) {
 }
 
 function renderVerdict(payload) {
-  const statuses = payload.metadata.detectors;
+  const statuses = payload.metadata?.detectors || {};
   const totalAlerts = Object.values(statuses)
-    .reduce((total, detector) => total + detector.alert_count, 0);
+    .reduce((total, detector) => total + (Number(detector?.alert_count) || 0), 0);
   const banner = document.querySelector("#verdict-banner");
   banner.className = `verdict-banner ${totalAlerts ? "has-alerts" : "no-alerts"}`;
   const heading = totalAlerts
@@ -246,13 +246,17 @@ function renderVerdict(payload) {
   const statusesElement = document.createElement("div");
   statusesElement.className = "detector-statuses";
   Object.values(statuses).forEach(detector => {
+    const safeDetector = detector || {};
+    const detectorStatus = safeDetector.status || "unavailable";
+    const detectorLabel = safeDetector.label || "Detector";
+    const detectorReason = safeDetector.reason || "Detector status unavailable";
     const item = document.createElement("span");
-    const statusText = detector.status === "completed"
-      ? detector.alert_count ? `completed · ${detector.alert_count} alert(s)` : "completed · no alerts"
-      : `${detector.status} · ${detector.reason}`;
-    item.className = `detector-status ${detector.status}`;
-    item.textContent = `${detector.label}: ${statusText}`;
-    item.title = detector.reason;
+    const statusText = detectorStatus === "completed"
+      ? safeDetector.alert_count ? `completed · ${safeDetector.alert_count} alert(s)` : "completed · no alerts"
+      : `${detectorStatus} · ${detectorReason}`;
+    item.className = `detector-status ${detectorStatus}`;
+    item.textContent = `${detectorLabel}: ${statusText}`;
+    item.title = detectorReason;
     statusesElement.append(item);
   });
   banner.append(title, description, statusesElement);
@@ -446,7 +450,7 @@ function renderAlertCard(block, alert, category) {
 }
 
 function renderAlerts(report) {
-  const statuses = state.payload.metadata.detectors;
+  const statuses = state.payload?.metadata?.detectors || {};
   const alertGroups = [
     ["lateral-alerts", report.alerts.lateral_movement, "lateral_movement"],
     ["exfil-alerts", report.alerts.exfiltration, "exfiltration"],
@@ -465,6 +469,10 @@ function renderAlerts(report) {
 
     if (!alerts.length) {
       const status = statuses[detectorKey];
+      if (!status || typeof status !== "object") {
+        target.textContent = "Detector status unavailable";
+        return;
+      }
       target.textContent = status.status === "skipped"
         ? `Not evaluated: ${status.reason}`
         : status.status === "failed"

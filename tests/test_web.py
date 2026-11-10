@@ -314,3 +314,23 @@ def test_dashboard_frontend_contains_live_controls_and_event_handlers():
         assert f'"{event_name}"' in app
     assert '"/api/live/snapshot"' in app
     assert '"/api/live/status"' in app
+
+
+def test_dashboard_frontend_handles_missing_detector_metadata():
+    app = (
+        Path(__file__).parents[1] / "web" / "static" / "app.js"
+    ).read_text(encoding="utf-8")
+
+    assert "payload.metadata?.detectors || {}" in app
+    assert "state.payload?.metadata?.detectors || {}" in app
+    assert "Detector status unavailable" in app
+
+
+def test_dashboard_frontend_handles_missing_individual_detector_status():
+    app = (
+        Path(__file__).parents[1] / "web" / "static" / "app.js"
+    ).read_text(encoding="utf-8")
+
+    assert "const safeDetector = detector || {}" in app
+    assert 'const detectorStatus = safeDetector.status || "unavailable"' in app
+    assert 'if (!status || typeof status !== "object")' in app
