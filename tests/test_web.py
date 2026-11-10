@@ -298,6 +298,8 @@ def test_dashboard_frontend_contains_live_controls_and_event_handlers():
     assert "ddos_flood" in app
     assert 'id="brute-force-alerts"' in html
     assert "brute_force" in app
+    assert '["flood_alert_count", "DDoS / SYN Flood Alerts"]' in app
+    assert "ddos_flood_alert_count" not in app
     assert '["brute_force_alert_count", "Brute Force Alerts"]' in app
     for field in (
         "Source IP",

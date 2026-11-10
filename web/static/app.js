@@ -209,6 +209,7 @@ function renderSummary(summary) {
     ["lateral_alert_count", "Lateral alerts"],
     ["exfil_alert_count", "Exfiltration alerts"],
     ["dns_alert_count", "DNS alerts"],
+    ["flood_alert_count", "DDoS / SYN Flood Alerts"],
     ["brute_force_alert_count", "Brute Force Alerts"],
     ["graph_edge_count", "Graph edges"],
   ];
