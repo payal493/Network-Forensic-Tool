@@ -142,6 +142,14 @@ def _alert_event(
         event["unique_ports"] = alert.get("unique_ports")
         event["unique_destinations"] = alert.get("unique_destinations")
         event["detection_window"] = alert.get("detection_window")
+    elif event_type == "http_attacks":
+        event["category"] = alert.get("category")
+        event["destination_port"] = alert.get("destination_port")
+        event["attempt_count"] = alert.get("attempt_count")
+        event["method"] = alert.get("method")
+        event["uri"] = alert.get("uri")
+        event["rule"] = alert.get("rule")
+        event["detection_window"] = alert.get("detection_window")
     return event
 
 
@@ -170,6 +178,7 @@ def build_timeline(
     brute_force_alerts: Iterable[Mapping[str, Any]] | None = None,
     portscan_alerts: Iterable[Mapping[str, Any]] | None = None,
     c2_beaconing_alerts: Iterable[Mapping[str, Any]] | None = None,
+    http_alerts: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build a chronological timeline from records and existing alerts.
 
@@ -186,6 +195,7 @@ def build_timeline(
     events.extend(_alert_events(brute_force_alerts, "brute_force"))
     events.extend(_alert_events(portscan_alerts, "port_scan"))
     events.extend(_alert_events(c2_beaconing_alerts, "c2_beaconing"))
+    events.extend(_alert_events(http_alerts, "http_attacks"))
 
     event_order = {
         "connection": 0,
@@ -196,6 +206,7 @@ def build_timeline(
         "brute_force": 5,
         "port_scan": 6,
         "c2_beaconing": 7,
+        "http_attacks": 8,
     }
     events.sort(
         key=lambda event: (

@@ -66,6 +66,7 @@
             <article><h4>Potential brute-force</h4><p class="muted detector-help">Repeated unsuccessful TCP connection attempts on authentication-related ports; not proof of authentication failure.</p><div id="brute-force-alerts"></div></article>
             <article><h4>Port scan detection</h4><p class="muted detector-help">Potential vertical, horizontal, or broad probing based on repeated connection attempts within a time window.</p><div id="port-scan-alerts"></div></article>
             <article><h4>C2 beaconing</h4><p class="muted detector-help">Potential periodic communication with low interval variation; not confirmation of malware or C2 infrastructure.</p><div id="c2-beaconing-alerts"></div></article>
+            <article><h4>HTTP attack indicators</h4><p class="muted detector-help">Conservative HTTP request indicators for potential injection, traversal, enumeration, or request-rate abuse.</p><div id="http-alerts"></div></article>
           </div>
         </section>
 
@@ -79,7 +80,7 @@
               <label>Destination IP<input id="filter-destination" type="search" placeholder="10.0.0.2"></label>
               <label>Destination port<input id="filter-port" type="search" placeholder="443"></label>
               <label>Protocol<input id="filter-protocol" type="search" placeholder="tcp"></label>
-              <label>Alert category<select id="filter-alert"><option value="">All categories</option><option value="lateral_movement">Lateral movement</option><option value="exfiltration">Exfiltration</option><option value="dns_anomaly">DNS anomaly</option><option value="ddos_flood">DDoS / SYN flood</option><option value="brute_force">Potential brute-force</option><option value="port_scan">Port scan</option><option value="c2_beaconing">C2 beaconing</option><option value="none">No alert association</option></select></label>
+              <label>Alert category<select id="filter-alert"><option value="">All categories</option><option value="lateral_movement">Lateral movement</option><option value="exfiltration">Exfiltration</option><option value="dns_anomaly">DNS anomaly</option><option value="ddos_flood">DDoS / SYN flood</option><option value="brute_force">Potential brute-force</option><option value="port_scan">Port scan</option><option value="c2_beaconing">C2 beaconing</option><option value="http_attacks">HTTP attack indicators</option><option value="none">No alert association</option></select></label>
             </div>
           </details>
           <div class="table-wrap">

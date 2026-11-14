@@ -19,6 +19,7 @@ from engine.detect_c2 import detect_c2_beaconing
 from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
 from engine.detect_flood import detect_flood
+from engine.detect_http import detect_http_attacks
 from engine.detect_lateral import detect_lateral_movement
 from engine.detect_portscan import detect_port_scans
 from engine.report import build_report
@@ -73,6 +74,16 @@ _DETECTOR_CONFIG = {
             "proto",
         },
         "connections",
+    ),
+    "http_attacks": (
+        {
+            "ts",
+            "uid",
+            "id.orig_h",
+            "id.resp_h",
+            "id.resp_p",
+        },
+        "http",
     ),
 }
 
@@ -131,6 +142,9 @@ class LiveMonitor:
         self._dns_records: deque[dict[str, Any]] = deque(
             maxlen=max_dns_records
         )
+        self._http_records: deque[dict[str, Any]] = deque(
+            maxlen=max_connections
+        )
         self._alerts: dict[str, deque[dict[str, Any]]] = {
             key: deque(maxlen=max_alerts) for key in _DETECTOR_CONFIG
         }
@@ -155,6 +169,7 @@ class LiveMonitor:
             "brute_force": _empty_detector_status("Potential brute-force"),
             "port_scan": _empty_detector_status("Port scan detection"),
             "c2_beaconing": _empty_detector_status("C2 beaconing"),
+            "http_attacks": _empty_detector_status("HTTP attack indicators"),
         }
 
     def start(self) -> None:
@@ -219,6 +234,7 @@ class LiveMonitor:
                 list(self._dns_records),
             )
             dns_records = list(self._dns_records)
+            http_records = list(self._http_records)
             alerts = {
                 key: list(records)
                 for key, records in self._alerts.items()
@@ -234,6 +250,7 @@ class LiveMonitor:
                 alerts["brute_force"],
                 alerts["port_scan"],
                 alerts["c2_beaconing"],
+                alerts["http_attacks"],
             )
             report = build_report({
                 "connections": connection_frame,
@@ -245,6 +262,8 @@ class LiveMonitor:
                 "brute_force_alerts": alerts["brute_force"],
                 "portscan_alerts": alerts["port_scan"],
                 "c2_beaconing_alerts": alerts["c2_beaconing"],
+                "http_records": pd.DataFrame(http_records),
+                "http_alerts": alerts["http_attacks"],
                 "graph": _build_graph(connection_frame),
                 "timeline": timeline,
             })
@@ -258,10 +277,12 @@ class LiveMonitor:
                 "record_counts": {
                     "connections": len(connections),
                     "dns": len(dns_records),
+                    "http": len(http_records),
                 },
                 "detectors": copy.deepcopy(self._detector_statuses),
                 "connections": copy.deepcopy(connections),
                 "dns_records": copy.deepcopy(dns_records),
+                "http_records": copy.deepcopy(http_records),
                 "alerts": copy.deepcopy(alerts),
                 "report": report,
             }
@@ -285,6 +306,8 @@ class LiveMonitor:
             self._connections.append(record)
         for record in batch.dns_records:
             self._dns_records.append(record)
+        for record in getattr(batch, "http_records", []):
+            self._http_records.append(record)
 
         merged = _correlate_records(
             list(self._connections),
@@ -292,8 +315,13 @@ class LiveMonitor:
         )
         connection_frame = pd.DataFrame(merged)
         dns_frame = pd.DataFrame(list(self._dns_records))
+        http_frame = pd.DataFrame(list(self._http_records))
         for key, (required, source) in _DETECTOR_CONFIG.items():
-            frame = connection_frame if source == "connections" else dns_frame
+            frame = {
+                "connections": connection_frame,
+                "dns": dns_frame,
+                "http": http_frame,
+            }[source]
             self._run_detector(key, required, frame)
 
     def _run_detector(
@@ -325,6 +353,11 @@ class LiveMonitor:
                 found = detector(frame, self._baseline)
             elif key == "exfiltration":
                 found = detector(frame, self._baseline)
+            elif key == "http_attacks":
+                found = detector(
+                    frame,
+                    pd.DataFrame(list(self._connections)),
+                )
             else:
                 found = detector(frame)
         except Exception as exc:
@@ -398,6 +431,8 @@ def _detector_for(key: str) -> Any:
         return detect_port_scans
     if key == "c2_beaconing":
         return detect_c2_beaconing
+    if key == "http_attacks":
+        return detect_http_attacks
     raise KeyError(f"Unknown detector: {key}")
 
 
@@ -465,6 +500,16 @@ def _alert_fingerprint(detector: str, alert: Mapping[str, Any]) -> str:
             "destination_ip": alert.get("destination_ip"),
             "destination_port": alert.get("destination_port"),
             "protocol": alert.get("protocol"),
+            "burst_start": alert.get("detection_window", {}).get("start"),
+        }
+    elif detector == "http_attacks":
+        identity = {
+            "detector": detector,
+            "category": alert.get("category"),
+            "source_host": alert.get("source_host"),
+            "destination_ip": alert.get("destination_ip"),
+            "destination_port": alert.get("destination_port"),
+            "rule": alert.get("rule"),
             "burst_start": alert.get("detection_window", {}).get("start"),
         }
     else:

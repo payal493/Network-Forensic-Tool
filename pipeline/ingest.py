@@ -90,6 +90,34 @@ def _merge_connection_dns(
     )
 
 
+def _add_http_provenance(frame: pd.DataFrame) -> pd.DataFrame:
+    """Add stable provenance to batch HTTP records without changing fields."""
+    if frame.empty:
+        return frame
+    enriched = frame.copy()
+    enriched["source_log"] = "http.log"
+    if "record_id" not in enriched.columns:
+        enriched["record_id"] = [
+            f"http.log:{index}" for index in range(len(enriched))
+        ]
+    return enriched
+
+
+def read_http_logs(log_directory: PathLike = DEFAULT_LOG_DIRECTORY) -> pd.DataFrame:
+    """Read optional HTTP records, returning an empty frame when unavailable."""
+    path = Path(log_directory) / "http.log"
+    if not path.is_file():
+        return pd.DataFrame()
+    return _add_http_provenance(read_zeek_json(path))
+
+
+def read_http_logs_with_provenance(
+    log_directory: PathLike = DEFAULT_LOG_DIRECTORY,
+) -> pd.DataFrame:
+    """Compatibility alias for callers that need explicit HTTP provenance."""
+    return read_http_logs(log_directory)
+
+
 def ingest_logs(
     log_directory: PathLike = DEFAULT_LOG_DIRECTORY,
     include_archives: bool = False,
@@ -140,7 +168,13 @@ def ingest_logs(
     return _merge_connection_dns(conn, dns, conn_path, dns_path)
 
 
-__all__ = ["DEFAULT_LOG_DIRECTORY", "ingest_logs", "read_zeek_json"]
+__all__ = [
+    "DEFAULT_LOG_DIRECTORY",
+    "ingest_logs",
+    "read_http_logs",
+    "read_http_logs_with_provenance",
+    "read_zeek_json",
+]
 
 
 if __name__ == "__main__":

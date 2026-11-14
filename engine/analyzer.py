@@ -11,6 +11,7 @@ import pandas as pd
 from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
 from engine.detect_flood import detect_flood
+from engine.detect_http import detect_http_attacks
 from engine.detect_bruteforce import detect_bruteforce
 from engine.detect_c2 import detect_c2_beaconing
 from engine.detect_lateral import detect_lateral_movement
@@ -18,7 +19,11 @@ from engine.detect_portscan import detect_port_scans
 from engine.graph import build_graph
 from engine.timeline import build_timeline
 from pipeline.baseline import DEFAULT_BASELINE_PATH, load_baseline
-from pipeline.ingest import DEFAULT_LOG_DIRECTORY, ingest_logs
+from pipeline.ingest import (
+    DEFAULT_LOG_DIRECTORY,
+    ingest_logs,
+    read_http_logs,
+)
 
 
 class AnalysisResult(TypedDict):
@@ -33,6 +38,8 @@ class AnalysisResult(TypedDict):
     brute_force_alerts: list[dict[str, Any]]
     portscan_alerts: list[dict[str, Any]]
     c2_beaconing_alerts: list[dict[str, Any]]
+    http_records: pd.DataFrame
+    http_alerts: list[dict[str, Any]]
     graph: nx.DiGraph
     timeline: list[dict[str, Any]]
 
@@ -77,6 +84,7 @@ def analyze(
     baseline: dict[str, dict[str, Any]] | None = None,
     log_directory: str | Path = DEFAULT_LOG_DIRECTORY,
     baseline_path: str | Path = DEFAULT_BASELINE_PATH,
+    http_df: pd.DataFrame | None = None,
 ) -> AnalysisResult:
     """Run the existing analysis pipeline and return all analysis artifacts.
 
@@ -96,6 +104,13 @@ def analyze(
         ingest_logs(log_directory) if conn_df is None else conn_df.copy()
     )
     connections = _normalize_connection_timestamp(connections)
+    # HTTP telemetry is independent from connection input. An explicitly
+    # supplied connection frame must not disable optional http.log loading.
+    http_records = (
+        read_http_logs(log_directory)
+        if http_df is None
+        else http_df.copy()
+    )
     profile = (
         _load_baseline(Path(baseline_path))
         if baseline is None
@@ -109,6 +124,7 @@ def analyze(
     brute_force_alerts = detect_bruteforce(connections)
     portscan_alerts = detect_port_scans(connections)
     c2_beaconing_alerts = detect_c2_beaconing(connections)
+    http_alerts = detect_http_attacks(http_records, connections)
     graph = _build_graph_safely(connections)
     timeline = build_timeline(
         connections,
@@ -119,9 +135,10 @@ def analyze(
         brute_force_alerts,
         portscan_alerts,
         c2_beaconing_alerts,
+        http_alerts,
     )
 
-    return {
+    result: AnalysisResult = {
         "connections": connections,
         "baseline": profile,
         "lateral_alerts": lateral_alerts,
@@ -131,9 +148,12 @@ def analyze(
         "brute_force_alerts": brute_force_alerts,
         "portscan_alerts": portscan_alerts,
         "c2_beaconing_alerts": c2_beaconing_alerts,
+        "http_records": http_records,
+        "http_alerts": http_alerts,
         "graph": graph,
         "timeline": timeline,
     }
+    return result
 
 
 __all__ = ["AnalysisResult", "analyze"]

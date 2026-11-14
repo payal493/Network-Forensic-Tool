@@ -32,6 +32,7 @@ class LiveIngestBatch:
 
     connections: list[dict[str, Any]] = field(default_factory=list)
     dns_records: list[dict[str, Any]] = field(default_factory=list)
+    http_records: list[dict[str, Any]] = field(default_factory=list)
     dns_status: DnsStatus = "unavailable"
     rotated_logs: list[str] = field(default_factory=list)
     truncated_logs: list[str] = field(default_factory=list)
@@ -40,7 +41,7 @@ class LiveIngestBatch:
     @property
     def records(self) -> list[dict[str, Any]]:
         """Return all emitted records in connection-then-DNS order."""
-        return [*self.connections, *self.dns_records]
+        return [*self.connections, *self.dns_records, *self.http_records]
 
 
 class IncrementalZeekReader:
@@ -57,6 +58,7 @@ class IncrementalZeekReader:
         *,
         connection_log_name: str = "conn.log",
         dns_log_name: str = "dns.log",
+        http_log_name: str = "http.log",
         chunk_size: int = 64 * 1024,
         start_position: Literal["beginning", "end"] = "beginning",
     ) -> None:
@@ -69,6 +71,7 @@ class IncrementalZeekReader:
         self.log_directory = Path(log_directory)
         self.connection_log_name = connection_log_name
         self.dns_log_name = dns_log_name
+        self.http_log_name = http_log_name
         self.chunk_size = chunk_size
         self.start_position = start_position
         self._initialized: set[str] = set()
@@ -76,6 +79,7 @@ class IncrementalZeekReader:
         self._states = {
             connection_log_name: _FileState(),
             dns_log_name: _FileState(),
+            http_log_name: _FileState(),
         }
         self._dns_records_seen = False
 
@@ -115,6 +119,20 @@ class IncrementalZeekReader:
             batch.dns_status = (
                 "active" if self._dns_records_seen else "waiting"
             )
+        http_records, http_error = self._read_missing_log(
+            self.http_log_name,
+            batch,
+            report_missing=False,
+        )
+        http_path = self.log_directory / self.http_log_name
+        if http_path.is_file():
+            http_records, http_error = self._read_log(
+                self.http_log_name,
+                batch,
+            )
+        batch.http_records = http_records
+        if http_error:
+            batch.errors.append(http_error)
         return batch
 
     def reset(self) -> None:
@@ -122,6 +140,7 @@ class IncrementalZeekReader:
         self._states = {
             self.connection_log_name: _FileState(),
             self.dns_log_name: _FileState(),
+            self.http_log_name: _FileState(),
         }
         self._initialized.clear()
         self._missing.clear()

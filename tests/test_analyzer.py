@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import networkx as nx
@@ -57,6 +58,8 @@ def test_normal_run_returns_alerts_graph_and_timeline():
         "brute_force_alerts",
         "portscan_alerts",
         "c2_beaconing_alerts",
+        "http_records",
+        "http_alerts",
         "graph",
         "timeline",
     }
@@ -76,6 +79,34 @@ def test_empty_input_is_graceful():
     assert result["brute_force_alerts"] == []
     assert result["graph"].number_of_nodes() == 0
     assert result["timeline"] == []
+    assert result["http_records"].empty
+    assert result["http_alerts"] == []
+
+
+def test_supplied_connections_still_load_optional_http_log(tmp_path):
+    (tmp_path / "http.log").write_text(
+        json.dumps({
+            "ts": "2026-01-01T12:00:00Z",
+            "uid": "H1",
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 80,
+            "method": "GET",
+            "uri": "/search?q=1%20UNION%20SELECT%20password",
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    result = analyze(
+        _data(),
+        BASELINE,
+        log_directory=tmp_path,
+        baseline_path="missing.json",
+    )
+
+    assert result["http_records"]["uid"].tolist() == ["H1"]
+    assert result["http_alerts"][0]["category"] == "http_sqli"
+    assert result["http_alerts"][0]["evidence_uids"] == ["H1"]
 
 
 def test_flood_alert_reaches_result_timeline_and_report(monkeypatch):

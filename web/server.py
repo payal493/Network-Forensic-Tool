@@ -87,6 +87,16 @@ DETECTOR_REQUIREMENTS = {
         },
         "label": "C2 beaconing",
     },
+    "http_attacks": {
+        "columns": {
+            "ts",
+            "uid",
+            "id.orig_h",
+            "id.resp_h",
+            "id.resp_p",
+        },
+        "label": "HTTP attack indicators",
+    },
 }
 
 
@@ -136,6 +146,7 @@ def _connection_rows(result: Mapping[str, Any]) -> list[dict[str, Any]]:
         ("brute_force", result["brute_force_alerts"]),
         ("port_scan", result.get("portscan_alerts", [])),
         ("c2_beaconing", result.get("c2_beaconing_alerts", [])),
+        ("http_attacks", result.get("http_alerts", [])),
     ):
         for alert in alerts:
             uids = alert.get("evidence_uids", [alert.get("evidence_uid")])
@@ -173,7 +184,12 @@ def _detector_statuses(
     connections = result["connections"]
     statuses: dict[str, dict[str, Any]] = {}
     for key, requirement in DETECTOR_REQUIREMENTS.items():
-        missing = sorted(requirement["columns"].difference(connections.columns))
+        input_frame = (
+            result.get("http_records", pd.DataFrame())
+            if key == "http_attacks"
+            else connections
+        )
+        missing = sorted(requirement["columns"].difference(input_frame.columns))
         if (
             key == "dns_anomaly"
             and "ts" not in connections.columns
@@ -200,6 +216,7 @@ def _detector_statuses(
             "brute_force": "brute_force_alerts",
             "port_scan": "portscan_alerts",
             "c2_beaconing": "c2_beaconing_alerts",
+            "http_attacks": "http_alerts",
         }[key]
         alert_count = len(result.get(alert_key, []))
         statuses[key] = {
@@ -332,6 +349,7 @@ class DashboardService:
                         "brute_force_alerts",
                         "portscan_alerts",
                         "c2_beaconing_alerts",
+                        "http_alerts",
                     )
                 ),
                 "limitations": LIMITATIONS,
