@@ -134,7 +134,6 @@ function setLiveStatus(snapshot) {
   } else if (
     snapshot.state === "running" &&
     snapshot.ingestion_status === "completed" &&
-    (!snapshot.ingest_errors || snapshot.ingest_errors.length === 0) &&
     message.textContent.includes("conn.log is unavailable")
   ) {
     setMessage("");
@@ -424,7 +423,16 @@ function renderAlertCard(block, alert, category) {
   block.replaceChildren();
 
   const summary = document.createElement("summary");
-  summary.textContent = `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, category)}`;
+  if (category === "brute_force") {
+    summary.textContent =
+      `${text(alert.attempt_count, 0)} attempts · ` +
+      `${text(alert.source_host, "Unknown source")} → ` +
+      `${text(alert.destination_ip, "Unknown destination")}:` +
+      `${text(alert.destination_port, "Unknown port")} · ` +
+      `${text(alert.protocol, "Unknown protocol")}`;
+  } else {
+    summary.textContent = `${text(alert.source_host, "Unknown source")} · ${text(alert.protocol || alert.queried_domain, category)}`;
+  }
   block.append(summary);
 
   if (category === "brute_force") {
