@@ -91,6 +91,7 @@ function livePayload(snapshot) {
       dns_anomalies: [],
       ddos_flood: [],
       brute_force: [],
+      port_scan: [],
     },
   };
   const alerts = snapshot.alerts || {};
@@ -100,6 +101,7 @@ function livePayload(snapshot) {
   report.alerts.dns_anomalies = alerts.dns_anomaly || report.alerts.dns_anomalies || [];
   report.alerts.ddos_flood = alerts.ddos_flood || report.alerts.ddos_flood || [];
   report.alerts.brute_force = alerts.brute_force || report.alerts.brute_force || [];
+  report.alerts.port_scan = alerts.port_scan || report.alerts.port_scan || [];
   return {
     evidence: {category: "live", name: "Live Zeek monitoring"},
     metadata: {
@@ -109,7 +111,8 @@ function livePayload(snapshot) {
         + report.alerts.exfiltration.length
         + report.alerts.dns_anomalies.length
         + report.alerts.ddos_flood.length
-        + report.alerts.brute_force.length,
+        + report.alerts.brute_force.length
+        + report.alerts.port_scan.length,
       analysis_duration_ms: 0,
       limitations: ["Live state is retained in bounded in-memory windows."],
       detectors: snapshot.detectors || {},
@@ -210,6 +213,7 @@ function renderSummary(summary) {
     ["dns_alert_count", "DNS alerts"],
     ["flood_alert_count", "DDoS / SYN Flood Alerts"],
     ["brute_force_alert_count", "Brute Force Alerts"],
+    ["port_scan_alert_count", "Port Scan Alerts"],
     ["graph_edge_count", "Graph edges"],
   ];
   clearAndAppend(document.querySelector("#summary-cards"), metrics.map(([key, label]) => {
@@ -423,7 +427,7 @@ function renderAlertCard(block, alert, category) {
   block.replaceChildren();
 
   const summary = document.createElement("summary");
-  if (category === "brute_force") {
+  if (category === "brute_force" || category === "port_scan") {
     summary.textContent =
       `${text(alert.attempt_count, 0)} attempts · ` +
       `${text(alert.source_host, "Unknown source")} → ` +
@@ -435,7 +439,7 @@ function renderAlertCard(block, alert, category) {
   }
   block.append(summary);
 
-  if (category === "brute_force") {
+  if (category === "brute_force" || category === "port_scan") {
     const fields = document.createElement("div");
     fields.className = "alert-fields";
     [
@@ -443,6 +447,12 @@ function renderAlertCard(block, alert, category) {
       ["Destination IP", alert.destination_ip],
       ["Destination port", alert.destination_port],
       ["Attempts", alert.attempt_count],
+      ["Scan type", alert.scan_type],
+      ["Unique ports", alert.unique_ports?.join(", ")],
+      ["Unique destinations", alert.unique_destinations?.join(", ")],
+      ["Detection window", alert.detection_window
+        ? `${readableTimestamp(alert.detection_window.start)} – ${readableTimestamp(alert.detection_window.end)}`
+        : null],
       ["Confidence", alert.confidence],
     ].forEach(([label, value]) => {
       if (value === null || value === undefined || value === "") return;
@@ -466,6 +476,7 @@ function renderAlerts(report) {
     ["dns-alerts", report.alerts.dns_anomalies, "dns_anomaly"],
     ["flood-alerts", report.alerts.ddos_flood, "ddos_flood"],
     ["brute-force-alerts", report.alerts.brute_force, "brute_force"],
+    ["port-scan-alerts", report.alerts.port_scan, "port_scan"],
   ];
 
   alertGroups.forEach(([id, alerts, detectorKey]) => {

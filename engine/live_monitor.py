@@ -19,6 +19,7 @@ from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
 from engine.detect_flood import detect_flood
 from engine.detect_lateral import detect_lateral_movement
+from engine.detect_portscan import detect_port_scans
 from engine.report import build_report
 from engine.timeline import build_timeline
 from pipeline.baseline import DEFAULT_BASELINE_PATH, load_baseline
@@ -56,6 +57,10 @@ _DETECTOR_CONFIG = {
             "proto",
             "conn_state",
         },
+        "connections",
+    ),
+    "port_scan": (
+        {"ts", "id.orig_h", "id.resp_h", "id.resp_p"},
         "connections",
     ),
 }
@@ -137,6 +142,7 @@ class LiveMonitor:
             "dns_anomaly": _empty_detector_status("DNS anomaly"),
             "ddos_flood": _empty_detector_status("DDoS / SYN flood"),
             "brute_force": _empty_detector_status("Potential brute-force"),
+            "port_scan": _empty_detector_status("Port scan detection"),
         }
 
     def start(self) -> None:
@@ -214,6 +220,7 @@ class LiveMonitor:
                 alerts["dns_anomaly"],
                 alerts["ddos_flood"],
                 alerts["brute_force"],
+                alerts["port_scan"],
             )
             report = build_report({
                 "connections": connection_frame,
@@ -223,6 +230,7 @@ class LiveMonitor:
                 "dns_alerts": alerts["dns_anomaly"],
                 "flood_alerts": alerts["ddos_flood"],
                 "brute_force_alerts": alerts["brute_force"],
+                "portscan_alerts": alerts["port_scan"],
                 "graph": _build_graph(connection_frame),
                 "timeline": timeline,
             })
@@ -322,7 +330,7 @@ class LiveMonitor:
             fingerprint = _alert_fingerprint(key, alert)
 
             if fingerprint in self._alert_keys[key]:
-                if key == "ddos_flood":
+                if key in {"ddos_flood", "port_scan"}:
                     for index, existing in enumerate(self._alerts[key]):
                         if _alert_fingerprint(key, existing) == fingerprint:
                             self._alerts[key][index] = alert
@@ -372,6 +380,8 @@ def _detector_for(key: str) -> Any:
         return detect_flood
     if key == "brute_force":
         return detect_bruteforce
+    if key == "port_scan":
+        return detect_port_scans
     raise KeyError(f"Unknown detector: {key}")
 
 
@@ -420,6 +430,15 @@ def _alert_fingerprint(detector: str, alert: Mapping[str, Any]) -> str:
             "destination_ip": alert.get("destination_ip"),
             "destination_port": alert.get("destination_port"),
             "protocol": alert.get("protocol"),
+            "burst_start": alert.get("detection_window", {}).get("start"),
+        }
+    elif detector == "port_scan":
+        identity = {
+            "detector": detector,
+            "scan_type": alert.get("scan_type"),
+            "source_host": alert.get("source_host"),
+            "destination_ip": alert.get("destination_ip"),
+            "destination_port": alert.get("destination_port"),
             "burst_start": alert.get("detection_window", {}).get("start"),
         }
     else:

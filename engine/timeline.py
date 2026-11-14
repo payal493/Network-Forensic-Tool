@@ -82,6 +82,7 @@ def _alert_event(
     lateral = event_type == "lateral_movement"
     flood = event_type == "ddos_flood"
     brute_force = event_type == "brute_force"
+    port_scan = event_type == "port_scan"
     evidence = (
         alert.get("evidence_uids")
         if event_type in {"lateral_movement", "ddos_flood", "brute_force"}
@@ -117,6 +118,13 @@ def _alert_event(
         event["destination_port"] = alert.get("destination_port")
         event["attempt_count"] = alert.get("attempt_count")
         event["detection_window"] = alert.get("detection_window")
+    elif port_scan:
+        event["scan_type"] = alert.get("scan_type")
+        event["destination_port"] = alert.get("destination_port")
+        event["attempt_count"] = alert.get("attempt_count")
+        event["unique_ports"] = alert.get("unique_ports")
+        event["unique_destinations"] = alert.get("unique_destinations")
+        event["detection_window"] = alert.get("detection_window")
     return event
 
 
@@ -143,6 +151,7 @@ def build_timeline(
     dns_alerts: Iterable[Mapping[str, Any]] | None = None,
     flood_alerts: Iterable[Mapping[str, Any]] | None = None,
     brute_force_alerts: Iterable[Mapping[str, Any]] | None = None,
+    portscan_alerts: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build a chronological timeline from records and existing alerts.
 
@@ -157,6 +166,7 @@ def build_timeline(
     events.extend(_alert_events(dns_alerts, "dns_anomaly"))
     events.extend(_alert_events(flood_alerts, "ddos_flood"))
     events.extend(_alert_events(brute_force_alerts, "brute_force"))
+    events.extend(_alert_events(portscan_alerts, "port_scan"))
 
     event_order = {
         "connection": 0,
@@ -165,6 +175,7 @@ def build_timeline(
         "dns_anomaly": 3,
         "ddos_flood": 4,
         "brute_force": 5,
+        "port_scan": 6,
     }
     events.sort(
         key=lambda event: (

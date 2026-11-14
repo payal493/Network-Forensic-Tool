@@ -126,6 +126,111 @@ def test_monitor_reports_brute_force_alert_and_suppresses_duplicates(tmp_path):
     )
 
 
+def test_monitor_reports_port_scan_and_suppresses_duplicates(tmp_path):
+    records = [
+        {
+            **_record(number, timestamp=1791547200 + number),
+            "id.resp_p": 1000 + number,
+        }
+        for number in range(10)
+    ]
+    _write(tmp_path / "conn.log", records)
+    monitor = LiveMonitor(
+        tmp_path,
+        baseline=BASELINE,
+        start_position="beginning",
+    )
+
+    first = monitor.poll_once()
+    second = monitor.poll_once()
+
+    assert first["detectors"]["port_scan"]["status"] == "completed"
+    assert len(first["alerts"]["port_scan"]) == 1
+    assert first["alerts"]["port_scan"][0]["scan_type"] == "vertical"
+    assert len(second["alerts"]["port_scan"]) == 1
+    assert any(
+        event["event_type"] == "port_scan"
+        for event in first["report"]["timeline"]
+    )
+
+
+def test_port_scan_alert_updates_existing_fingerprint(monkeypatch, tmp_path):
+    monitor = LiveMonitor(
+        tmp_path,
+        baseline=BASELINE,
+        start_position="beginning",
+    )
+    alerts = [
+        {
+            "alert_type": "potential_vertical_port_scan",
+            "category": "port_scan",
+            "scan_type": "vertical",
+            "source_host": "10.0.0.3",
+            "destination_ip": "10.0.0.2",
+            "attempt_count": 10,
+            "unique_ports": [1000, 1001],
+            "unique_destinations": ["10.0.0.2"],
+            "timestamp": 1791547210,
+            "detection_window": {
+                "start": 1791547200,
+                "end": 1791547210,
+            },
+            "evidence_uids": ["A"],
+        },
+        {
+            "alert_type": "potential_vertical_port_scan",
+            "category": "port_scan",
+            "scan_type": "vertical",
+            "source_host": "10.0.0.3",
+            "destination_ip": "10.0.0.2",
+            "attempt_count": 11,
+            "unique_ports": [1000, 1001, 1002],
+            "unique_destinations": ["10.0.0.2"],
+            "timestamp": 1791547211,
+            "detection_window": {
+                "start": 1791547200,
+                "end": 1791547211,
+            },
+            "evidence_uids": ["A", "B"],
+        },
+    ]
+    current = {"alert": alerts[0]}
+    monkeypatch.setattr(
+        "engine.live_monitor._detector_for",
+        lambda key: lambda frame: [current["alert"]],
+    )
+    required = {"ts", "id.orig_h", "id.resp_h", "id.resp_p"}
+    first_frame = pd.DataFrame([{
+        "uid": "A",
+        "ts": 1791547210,
+        "id.orig_h": "10.0.0.3",
+        "id.resp_h": "10.0.0.2",
+        "id.resp_p": 1000,
+    }])
+    monitor._run_detector("port_scan", required, first_frame)
+
+    current["alert"] = alerts[1]
+    second_frame = pd.DataFrame([
+        first_frame.iloc[0].to_dict(),
+        {
+            "uid": "B",
+            "ts": 1791547211,
+            "id.orig_h": "10.0.0.3",
+            "id.resp_h": "10.0.0.2",
+            "id.resp_p": 1001,
+        },
+    ])
+    monitor._run_detector("port_scan", required, second_frame)
+
+    assert len(monitor._alerts["port_scan"]) == 1
+    assert monitor._alerts["port_scan"][0]["attempt_count"] == 11
+    assert monitor._alerts["port_scan"][0]["evidence_uids"] == ["A", "B"]
+    assert {
+        item["uid"]
+        for item in monitor._alerts["port_scan"][0]["evidence_records"]
+    } == {"A", "B"}
+
+
 def test_monitor_correlates_dns_and_reports_availability(tmp_path):
     conn_path = tmp_path / "conn.log"
     dns_path = tmp_path / "dns.log"

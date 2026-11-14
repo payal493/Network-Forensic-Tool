@@ -67,6 +67,10 @@ DETECTOR_REQUIREMENTS = {
         },
         "label": "Potential brute-force",
     },
+    "port_scan": {
+        "columns": {"ts", "id.orig_h", "id.resp_h", "id.resp_p"},
+        "label": "Port scan detection",
+    },
 }
 
 
@@ -114,6 +118,7 @@ def _connection_rows(result: Mapping[str, Any]) -> list[dict[str, Any]]:
         ("dns_anomaly", result["dns_alerts"]),
         ("ddos_flood", result["flood_alerts"]),
         ("brute_force", result["brute_force_alerts"]),
+        ("port_scan", result.get("portscan_alerts", [])),
     ):
         for alert in alerts:
             uids = alert.get("evidence_uids", [alert.get("evidence_uid")])
@@ -176,8 +181,9 @@ def _detector_statuses(
             "dns_anomaly": "dns_alerts",
             "ddos_flood": "flood_alerts",
             "brute_force": "brute_force_alerts",
+            "port_scan": "portscan_alerts",
         }[key]
-        alert_count = len(result[alert_key])
+        alert_count = len(result.get(alert_key, []))
         statuses[key] = {
             "status": "completed",
             "label": requirement["label"],
@@ -299,13 +305,14 @@ class DashboardService:
                 "record_count": len(result["connections"]),
                 "timeline_event_count": len(result["timeline"]),
                 "alert_count": sum(
-                    len(result[key])
+                    len(result.get(key, []))
                     for key in (
                         "lateral_alerts",
                         "exfil_alerts",
                         "dns_alerts",
                         "flood_alerts",
                         "brute_force_alerts",
+                        "portscan_alerts",
                     )
                 ),
                 "limitations": LIMITATIONS,
