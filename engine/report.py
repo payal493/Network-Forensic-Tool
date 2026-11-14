@@ -93,6 +93,9 @@ def build_report(result: Mapping[str, Any]) -> dict[str, Any]:
                 result.get("brute_force_alerts", [])
             ),
             "port_scan_alert_count": len(result.get("portscan_alerts", [])),
+            "c2_beaconing_alert_count": len(
+                result.get("c2_beaconing_alerts", [])
+            ),
             "timeline_event_count": len(result.get("timeline", [])),
             "graph_node_count": graph.number_of_nodes(),
             "graph_edge_count": graph.number_of_edges(),
@@ -105,6 +108,7 @@ def build_report(result: Mapping[str, Any]) -> dict[str, Any]:
             "ddos_flood": result.get("flood_alerts", []),
             "brute_force": result.get("brute_force_alerts", []),
             "port_scan": result.get("portscan_alerts", []),
+            "c2_beaconing": result.get("c2_beaconing_alerts", []),
         },
         "timeline": result.get("timeline", []),
         "graph": {"nodes": nodes, "edges": edges},

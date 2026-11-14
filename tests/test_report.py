@@ -40,6 +40,7 @@ def _sample_result():
         "dns_alerts": [],
         "flood_alerts": [],
         "brute_force_alerts": [],
+        "c2_beaconing_alerts": [],
         "graph": build_graph(connections),
         "timeline": [
             {

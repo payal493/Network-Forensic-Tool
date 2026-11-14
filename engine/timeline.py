@@ -83,9 +83,16 @@ def _alert_event(
     flood = event_type == "ddos_flood"
     brute_force = event_type == "brute_force"
     port_scan = event_type == "port_scan"
+    c2_beaconing = event_type == "c2_beaconing"
     evidence = (
         alert.get("evidence_uids")
-        if event_type in {"lateral_movement", "ddos_flood", "brute_force"}
+        if event_type in {
+            "lateral_movement",
+            "ddos_flood",
+            "brute_force",
+            "port_scan",
+            "c2_beaconing",
+        }
         else alert.get("evidence_uid")
     )
     event = {
@@ -112,6 +119,16 @@ def _alert_event(
         event["connection_count"] = alert.get("connection_count")
         event["incomplete_connection_count"] = alert.get(
             "incomplete_connection_count"
+        )
+        event["detection_window"] = alert.get("detection_window")
+    elif c2_beaconing:
+        event["destination_port"] = alert.get("destination_port")
+        event["attempt_count"] = alert.get("attempt_count")
+        event["protocol"] = alert.get("protocol")
+        event["observed_intervals"] = alert.get("observed_intervals")
+        event["interval_cv"] = alert.get("interval_cv")
+        event["median_interval_seconds"] = alert.get(
+            "median_interval_seconds"
         )
         event["detection_window"] = alert.get("detection_window")
     elif brute_force:
@@ -152,6 +169,7 @@ def build_timeline(
     flood_alerts: Iterable[Mapping[str, Any]] | None = None,
     brute_force_alerts: Iterable[Mapping[str, Any]] | None = None,
     portscan_alerts: Iterable[Mapping[str, Any]] | None = None,
+    c2_beaconing_alerts: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build a chronological timeline from records and existing alerts.
 
@@ -167,6 +185,7 @@ def build_timeline(
     events.extend(_alert_events(flood_alerts, "ddos_flood"))
     events.extend(_alert_events(brute_force_alerts, "brute_force"))
     events.extend(_alert_events(portscan_alerts, "port_scan"))
+    events.extend(_alert_events(c2_beaconing_alerts, "c2_beaconing"))
 
     event_order = {
         "connection": 0,
@@ -176,6 +195,7 @@ def build_timeline(
         "ddos_flood": 4,
         "brute_force": 5,
         "port_scan": 6,
+        "c2_beaconing": 7,
     }
     events.sort(
         key=lambda event: (

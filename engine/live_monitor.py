@@ -15,6 +15,7 @@ from typing import Any, Mapping
 import pandas as pd
 
 from engine.detect_bruteforce import detect_bruteforce
+from engine.detect_c2 import detect_c2_beaconing
 from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
 from engine.detect_flood import detect_flood
@@ -61,6 +62,16 @@ _DETECTOR_CONFIG = {
     ),
     "port_scan": (
         {"ts", "id.orig_h", "id.resp_h", "id.resp_p", "proto"},
+        "connections",
+    ),
+    "c2_beaconing": (
+        {
+            "ts",
+            "id.orig_h",
+            "id.resp_h",
+            "id.resp_p",
+            "proto",
+        },
         "connections",
     ),
 }
@@ -143,6 +154,7 @@ class LiveMonitor:
             "ddos_flood": _empty_detector_status("DDoS / SYN flood"),
             "brute_force": _empty_detector_status("Potential brute-force"),
             "port_scan": _empty_detector_status("Port scan detection"),
+            "c2_beaconing": _empty_detector_status("C2 beaconing"),
         }
 
     def start(self) -> None:
@@ -221,6 +233,7 @@ class LiveMonitor:
                 alerts["ddos_flood"],
                 alerts["brute_force"],
                 alerts["port_scan"],
+                alerts["c2_beaconing"],
             )
             report = build_report({
                 "connections": connection_frame,
@@ -231,6 +244,7 @@ class LiveMonitor:
                 "flood_alerts": alerts["ddos_flood"],
                 "brute_force_alerts": alerts["brute_force"],
                 "portscan_alerts": alerts["port_scan"],
+                "c2_beaconing_alerts": alerts["c2_beaconing"],
                 "graph": _build_graph(connection_frame),
                 "timeline": timeline,
             })
@@ -330,7 +344,7 @@ class LiveMonitor:
             fingerprint = _alert_fingerprint(key, alert)
 
             if fingerprint in self._alert_keys[key]:
-                if key in {"ddos_flood", "port_scan"}:
+                if key in {"ddos_flood", "port_scan", "c2_beaconing"}:
                     for index, existing in enumerate(self._alerts[key]):
                         if _alert_fingerprint(key, existing) == fingerprint:
                             self._alerts[key][index] = alert
@@ -382,6 +396,8 @@ def _detector_for(key: str) -> Any:
         return detect_bruteforce
     if key == "port_scan":
         return detect_port_scans
+    if key == "c2_beaconing":
+        return detect_c2_beaconing
     raise KeyError(f"Unknown detector: {key}")
 
 
@@ -436,6 +452,15 @@ def _alert_fingerprint(detector: str, alert: Mapping[str, Any]) -> str:
         identity = {
             "detector": detector,
             "scan_type": alert.get("scan_type"),
+            "source_host": alert.get("source_host"),
+            "destination_ip": alert.get("destination_ip"),
+            "destination_port": alert.get("destination_port"),
+            "protocol": alert.get("protocol"),
+            "burst_start": alert.get("detection_window", {}).get("start"),
+        }
+    elif detector == "c2_beaconing":
+        identity = {
+            "detector": detector,
             "source_host": alert.get("source_host"),
             "destination_ip": alert.get("destination_ip"),
             "destination_port": alert.get("destination_port"),

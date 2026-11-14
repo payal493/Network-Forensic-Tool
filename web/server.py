@@ -77,6 +77,16 @@ DETECTOR_REQUIREMENTS = {
         },
         "label": "Port scan detection",
     },
+    "c2_beaconing": {
+        "columns": {
+            "ts",
+            "id.orig_h",
+            "id.resp_h",
+            "id.resp_p",
+            "proto",
+        },
+        "label": "C2 beaconing",
+    },
 }
 
 
@@ -125,6 +135,7 @@ def _connection_rows(result: Mapping[str, Any]) -> list[dict[str, Any]]:
         ("ddos_flood", result["flood_alerts"]),
         ("brute_force", result["brute_force_alerts"]),
         ("port_scan", result.get("portscan_alerts", [])),
+        ("c2_beaconing", result.get("c2_beaconing_alerts", [])),
     ):
         for alert in alerts:
             uids = alert.get("evidence_uids", [alert.get("evidence_uid")])
@@ -188,6 +199,7 @@ def _detector_statuses(
             "ddos_flood": "flood_alerts",
             "brute_force": "brute_force_alerts",
             "port_scan": "portscan_alerts",
+            "c2_beaconing": "c2_beaconing_alerts",
         }[key]
         alert_count = len(result.get(alert_key, []))
         statuses[key] = {
@@ -319,6 +331,7 @@ class DashboardService:
                         "flood_alerts",
                         "brute_force_alerts",
                         "portscan_alerts",
+                        "c2_beaconing_alerts",
                     )
                 ),
                 "limitations": LIMITATIONS,

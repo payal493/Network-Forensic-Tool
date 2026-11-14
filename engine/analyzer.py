@@ -12,6 +12,7 @@ from engine.detect_dns import detect_dns_tunneling
 from engine.detect_exfil import detect_exfiltration
 from engine.detect_flood import detect_flood
 from engine.detect_bruteforce import detect_bruteforce
+from engine.detect_c2 import detect_c2_beaconing
 from engine.detect_lateral import detect_lateral_movement
 from engine.detect_portscan import detect_port_scans
 from engine.graph import build_graph
@@ -31,6 +32,7 @@ class AnalysisResult(TypedDict):
     flood_alerts: list[dict[str, Any]]
     brute_force_alerts: list[dict[str, Any]]
     portscan_alerts: list[dict[str, Any]]
+    c2_beaconing_alerts: list[dict[str, Any]]
     graph: nx.DiGraph
     timeline: list[dict[str, Any]]
 
@@ -106,6 +108,7 @@ def analyze(
     flood_alerts = detect_flood(connections)
     brute_force_alerts = detect_bruteforce(connections)
     portscan_alerts = detect_port_scans(connections)
+    c2_beaconing_alerts = detect_c2_beaconing(connections)
     graph = _build_graph_safely(connections)
     timeline = build_timeline(
         connections,
@@ -115,6 +118,7 @@ def analyze(
         flood_alerts,
         brute_force_alerts,
         portscan_alerts,
+        c2_beaconing_alerts,
     )
 
     return {
@@ -126,6 +130,7 @@ def analyze(
         "flood_alerts": flood_alerts,
         "brute_force_alerts": brute_force_alerts,
         "portscan_alerts": portscan_alerts,
+        "c2_beaconing_alerts": c2_beaconing_alerts,
         "graph": graph,
         "timeline": timeline,
     }

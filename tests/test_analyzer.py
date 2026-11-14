@@ -56,6 +56,7 @@ def test_normal_run_returns_alerts_graph_and_timeline():
         "flood_alerts",
         "brute_force_alerts",
         "portscan_alerts",
+        "c2_beaconing_alerts",
         "graph",
         "timeline",
     }
