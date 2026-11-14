@@ -170,6 +170,27 @@ class FakeMonitor:
         return self._snapshot
 
 
+class SessionMonitor(FakeMonitor):
+    instances = 0
+
+    def __init__(self, log_directory, baseline_path):
+        super().__init__(log_directory, baseline_path)
+        type(self).instances += 1
+        self._snapshot["session_id"] = f"session-{type(self).instances}"
+        if type(self).instances == 1:
+            self._snapshot["connections"] = [{
+                "uid": "S1",
+                "record_id": "conn.log:S1",
+            }]
+            self._snapshot["record_counts"] = {
+                "connections": 1,
+                "dns": 0,
+            }
+            self._snapshot["alerts"]["ddos_flood"] = [{
+                "evidence_uid": "S1",
+            }]
+
+
 def _start_test_server(service):
     server = create_server("127.0.0.1", 0, service)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -287,6 +308,48 @@ def test_sse_replays_bounded_events_and_sends_heartbeat(tmp_path):
         thread.join(timeout=2)
 
 
+def test_live_sessions_are_isolated_and_preserve_monotonic_sse_ids(tmp_path):
+    log_directory = tmp_path / "zeek"
+    log_directory.mkdir()
+    conn_path = log_directory / "conn.log"
+    conn_path.write_text("unchanged\n", encoding="utf-8")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{}", encoding="utf-8")
+    SessionMonitor.instances = 0
+    service = DashboardService(
+        [],
+        baseline,
+        live_log_directory=log_directory,
+        monitor_factory=SessionMonitor,
+    )
+
+    first = service.live_start()
+    assert first["record_counts"]["connections"] == 1
+    assert first["alerts"]["ddos_flood"]
+    service.live_stop()
+    stopped_events = service.wait_for_events(0, 0)
+    final_first_event_id = stopped_events[-1]["id"]
+    assert stopped_events[-1]["data"]["state"] == "stopped"
+
+    second = service.live_start()
+    second_events = service.wait_for_events(0, 0)
+    assert second["record_counts"]["connections"] == 0
+    assert all(not alerts for alerts in second["alerts"].values())
+    assert second_events
+    assert all(
+        event["id"] > final_first_event_id
+        and event["data"]["session_id"] == "session-2"
+        for event in second_events
+    )
+    assert all(
+        event["data"].get("state") != "stopped"
+        for event in second_events
+    )
+    assert service.live_snapshot()["record_counts"]["connections"] == 0
+    assert conn_path.read_text(encoding="utf-8") == "unchanged\n"
+    service.close()
+
+
 def test_dashboard_frontend_contains_live_controls_and_event_handlers():
     root = Path(__file__).parents[1]
     html = (root / "web" / "index.html").read_text(encoding="utf-8")
@@ -311,6 +374,20 @@ def test_dashboard_frontend_contains_live_controls_and_event_handlers():
         assert field in app
     assert 'JSON.stringify(alert, null, 2)' in app
     assert "renderAlerts(report)" in app
+    assert "resetLiveDashboard()" in app
+    for container in (
+        "lateral-alerts",
+        "exfil-alerts",
+        "dns-alerts",
+        "flood-alerts",
+        "brute-force-alerts",
+        "port-scan-alerts",
+        "c2-beaconing-alerts",
+        "http-alerts",
+    ):
+        assert f'"#{container}"' in app
+        assert f'id="{container}"' in html
+    assert "state.payload = null" not in app
     assert 'new EventSource("/api/live/events")' in app
     for event_name in ("status", "new-record", "alert", "error", "heartbeat"):
         assert f'"{event_name}"' in app

@@ -13,6 +13,7 @@ const state = {
     reconnectTimer: null,
     reconnectDelay: 1000,
     refresh: Promise.resolve(),
+    generation: 0,
   },
 };
 
@@ -155,8 +156,38 @@ function applyLiveSnapshot(snapshot) {
   renderReport(livePayload(snapshot));
 }
 
-async function refreshLiveSnapshot() {
+function resetLiveDashboard() {
+  state.live.refresh = Promise.resolve();
+  results.classList.add("hidden");
+  document.querySelector("#summary-cards").replaceChildren();
+  document.querySelector("#metadata").replaceChildren();
+  document.querySelector("#verdict-banner").replaceChildren();
+  document.querySelector("#connection-rows").replaceChildren();
+  document.querySelector("#connection-count").textContent = "";
+  document.querySelector("#table-empty").classList.add("hidden");
+  document.querySelector("#timeline").replaceChildren();
+  document.querySelector("#timeline-wrapper").open = false;
+  document.querySelector("#graph").replaceChildren();
+  document.querySelector("#report-details").textContent = "";
+  [
+    "#lateral-alerts",
+    "#exfil-alerts",
+    "#dns-alerts",
+    "#flood-alerts",
+    "#brute-force-alerts",
+    "#port-scan-alerts",
+    "#c2-beaconing-alerts",
+    "#http-alerts",
+  ].forEach(selector => document.querySelector(selector).replaceChildren());
+  document.querySelector("#graph-inspector").textContent =
+    "Select a node or directed edge to inspect available evidence.";
+  document.querySelector("#timeline-inspector").textContent =
+    "Select a timeline event to inspect its underlying evidence.";
+}
+
+async function refreshLiveSnapshot(generation = state.live.generation) {
   const snapshot = await getJson("/api/live/snapshot");
+  if (generation !== state.live.generation) return null;
   applyLiveSnapshot(snapshot);
   return snapshot;
 }
@@ -186,6 +217,7 @@ function scheduleLiveReconnect() {
 
 function connectLiveEvents() {
   closeLiveEvents();
+  const generation = state.live.generation;
   const source = new EventSource("/api/live/events");
   state.live.source = source;
   state.live.reconnectDelay = 1000;
@@ -198,7 +230,7 @@ function connectLiveEvents() {
         // Do not display potentially stale event payloads directly.
         state.live.refresh = state.live.refresh
           .catch(() => undefined)
-          .then(() => refreshLiveSnapshot());
+          .then(() => refreshLiveSnapshot(generation));
         await state.live.refresh;
       } catch (error) {
         setMessage(`Live update could not be applied: ${error.message}`);
@@ -732,8 +764,11 @@ async function initialize() {
   startMonitoringButton.addEventListener("click", async () => {
     startMonitoringButton.disabled = true;
     setMessage("Starting live monitoring...");
+    state.live.generation += 1;
+    closeLiveEvents();
     try {
       const snapshot = await getJson("/api/live/start", {method: "POST"});
+      resetLiveDashboard();
       applyLiveSnapshot(snapshot);
       connectLiveEvents();
       setMessage("Live monitoring started.");

@@ -366,7 +366,6 @@ class DashboardService:
                 state = self._safe_monitor_snapshot().get("state")
                 if state in {"running", "stopping"}:
                     raise RuntimeError("Live monitoring is already active")
-                self._live_monitor = None
             if self._live_log_directory is None:
                 raise ValueError(
                     "Live monitoring requires an explicitly configured "
@@ -385,6 +384,19 @@ class DashboardService:
                 raise FileNotFoundError(
                     f"Baseline file not found: {self._baseline_path}"
                 )
+            previous_thread = self._event_thread
+            self._event_stop.set()
+        if previous_thread is not None:
+            previous_thread.join()
+            if previous_thread.is_alive():
+                raise TimeoutError(
+                    "Previous live event publisher did not terminate"
+                )
+        with self._live_lock:
+            with self._event_condition:
+                self._events.clear()
+            self._live_monitor = None
+            self._event_thread = None
             monitor = self._monitor_factory(
                 self._live_log_directory,
                 baseline_path=self._baseline_path,
@@ -425,6 +437,7 @@ class DashboardService:
         self._publish_event("status", snapshot)
         with self._live_lock:
             if self._live_monitor is monitor:
+                self._last_live_snapshot = snapshot
                 self._live_monitor = None
                 self._event_thread = None
         return snapshot
@@ -432,7 +445,10 @@ class DashboardService:
     def live_snapshot(self) -> dict[str, Any]:
         with self._live_lock:
             if self._live_monitor is None:
-                return {"state": "stopped"}
+                return copy.deepcopy(
+                    self._last_live_snapshot
+                    or {"state": "stopped"}
+                )
             return self._safe_monitor_snapshot()
 
     def wait_for_events(
