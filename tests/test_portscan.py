@@ -28,6 +28,7 @@ def test_vertical_scan_preserves_evidence():
 
     alert = next(item for item in alerts if item["scan_type"] == "vertical")
     assert alert["destination_ip"] == "10.0.0.2"
+    assert alert["protocol"] == "tcp"
     assert alert["unique_ports"] == [1000, 1001, 1002]
     assert alert["evidence_uids"] == ["C0", "C1", "C2"]
     assert [item["record_id"] for item in alert["evidence_records"]] == [
@@ -92,6 +93,43 @@ def test_duplicate_records_are_ignored_and_alerts_are_deduplicated():
 
     assert len(alerts) == 1
     assert alerts[0]["attempt_count"] == 3
+
+
+def test_tcp_and_udp_records_do_not_contaminate_each_other():
+    frame = pd.DataFrame([
+        _record(0, port=1000),
+        _record(1, port=1001),
+        {**_record(2, port=53), "proto": "udp"},
+    ])
+
+    assert detect_port_scans(
+        frame,
+        vertical_threshold=3,
+        horizontal_threshold=99,
+        broad_threshold=99,
+    ) == []
+
+
+def test_tcp_and_udp_scans_are_reported_separately():
+    frame = pd.DataFrame([
+        _record(i, port=1000 + i)
+        for i in range(3)
+    ] + [
+        {**_record(i + 3, port=2000 + i), "proto": "udp"}
+        for i in range(3)
+    ])
+
+    alerts = detect_port_scans(
+        frame,
+        vertical_threshold=3,
+        horizontal_threshold=99,
+        broad_threshold=99,
+    )
+
+    assert {(alert["protocol"], alert["attempt_count"]) for alert in alerts} == {
+        ("tcp", 3),
+        ("udp", 3),
+    }
 
 
 def test_missing_and_malformed_fields_are_skipped():

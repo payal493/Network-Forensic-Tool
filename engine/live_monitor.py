@@ -60,7 +60,7 @@ _DETECTOR_CONFIG = {
         "connections",
     ),
     "port_scan": (
-        {"ts", "id.orig_h", "id.resp_h", "id.resp_p"},
+        {"ts", "id.orig_h", "id.resp_h", "id.resp_p", "proto"},
         "connections",
     ),
 }
@@ -439,6 +439,7 @@ def _alert_fingerprint(detector: str, alert: Mapping[str, Any]) -> str:
             "source_host": alert.get("source_host"),
             "destination_ip": alert.get("destination_ip"),
             "destination_port": alert.get("destination_port"),
+            "protocol": alert.get("protocol"),
             "burst_start": alert.get("detection_window", {}).get("start"),
         }
     else:

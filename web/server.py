@@ -68,7 +68,13 @@ DETECTOR_REQUIREMENTS = {
         "label": "Potential brute-force",
     },
     "port_scan": {
-        "columns": {"ts", "id.orig_h", "id.resp_h", "id.resp_p"},
+        "columns": {
+            "ts",
+            "id.orig_h",
+            "id.resp_h",
+            "id.resp_p",
+            "proto",
+        },
         "label": "Port scan detection",
     },
 }

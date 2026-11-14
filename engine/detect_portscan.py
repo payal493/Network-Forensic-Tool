@@ -72,13 +72,20 @@ def _records(conn_df: pd.DataFrame) -> list[dict[str, Any]]:
     for row in conn_df.to_dict(orient="records"):
         source = row.get("id.orig_h")
         destination = row.get("id.resp_h")
+        protocol = row.get("proto")
         timestamp = parse_zeek_timestamp(row.get("ts"))
         port = _port(row.get("id.resp_p"))
+        protocol = (
+            protocol.strip().lower()
+            if isinstance(protocol, str)
+            else ""
+        )
         if (
             not isinstance(source, str)
             or not source
             or not isinstance(destination, str)
             or not destination
+            or protocol not in {"tcp", "udp"}
             or timestamp is None
             or port is None
         ):
@@ -100,6 +107,7 @@ def _records(conn_df: pd.DataFrame) -> list[dict[str, Any]]:
         records.append({
             "source": source,
             "destination": destination,
+            "protocol": protocol,
             "port": port,
             "timestamp": timestamp,
             "original_timestamp": _clean(row.get("ts")),
@@ -142,6 +150,7 @@ def _scan_alert(
     window_seconds: float,
 ) -> dict[str, Any]:
     source = records[0]["source"]
+    protocol = records[0]["protocol"]
     destinations = sorted({record["destination"] for record in records})
     ports = sorted({record["port"] for record in records})
     destination_ip = destinations[0] if scan_type == "vertical" else None
@@ -151,6 +160,7 @@ def _scan_alert(
         "category": "port_scan",
         "scan_type": scan_type,
         "source_host": source,
+        "protocol": protocol,
         "destination_ip": destination_ip,
         "destination_port": destination_port,
         "attempt_count": len(records),
@@ -258,7 +268,7 @@ def detect_port_scans(
     window = pd.Timedelta(seconds=float(time_window_seconds))
     alerts = _windows(
         records,
-        ("source", "destination"),
+        ("source", "destination", "protocol"),
         vertical_threshold,
         window,
         lambda selected: len({item["port"] for item in selected})
@@ -268,7 +278,7 @@ def detect_port_scans(
     )
     alerts.extend(_windows(
         records,
-        ("source", "port"),
+        ("source", "port", "protocol"),
         horizontal_threshold,
         window,
         lambda selected: len({item["destination"] for item in selected})
@@ -278,7 +288,7 @@ def detect_port_scans(
     ))
     alerts.extend(_windows(
         records,
-        ("source",),
+        ("source", "protocol"),
         broad_threshold,
         window,
         lambda selected: (
