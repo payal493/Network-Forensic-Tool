@@ -69,8 +69,13 @@ def test_normal_run_returns_alerts_graph_and_timeline():
     assert result["exfil_alerts"][0]["evidence_uid"] == "C2"
 
 
-def test_empty_input_is_graceful():
-    result = analyze(pd.DataFrame(), {}, baseline_path="missing.json")
+def test_empty_input_is_graceful(tmp_path):
+    result = analyze(
+        pd.DataFrame(),
+        {},
+        log_directory=tmp_path,
+        baseline_path="missing.json",
+    )
 
     assert result["lateral_alerts"] == []
     assert result["exfil_alerts"] == []
