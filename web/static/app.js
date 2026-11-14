@@ -425,21 +425,56 @@ function alertKey(alert, category) {
 function alertEvidence(alert, category) {
   const block = document.createElement("details");
   block.className = "alert-card";
+  if (category === "http_attacks") {
+    block.dataset.httpCategory = httpCategory(alert);
+  }
   block.dataset.alertKey = alertKey(alert, category);
 
   renderAlertCard(block, alert, category);
   return block;
 }
 
+function httpCategory(alert) {
+  const category = String(alert.category || "").replace(/^http_/, "");
+  const labels = {
+    sqli: "SQL Injection",
+    xss: "XSS",
+    directory_traversal: "Directory Traversal",
+    directory_enumeration: "Directory Enumeration",
+    request_flood: "HTTP Request Flood",
+  };
+  return category in labels ? category : "http";
+}
+
+function httpCategoryLabel(alert) {
+  const labels = {
+    sqli: "SQL Injection",
+    xss: "XSS",
+    directory_traversal: "Directory Traversal",
+    directory_enumeration: "Directory Enumeration",
+    request_flood: "HTTP Request Flood",
+  };
+  return labels[httpCategory(alert)] || "HTTP Indicator";
+}
+
 function renderAlertCard(block, alert, category) {
   block.replaceChildren();
 
   const summary = document.createElement("summary");
-  if (
+  if (category === "http_attacks") {
+    const label = document.createElement("span");
+    label.className = "http-category";
+    label.textContent = httpCategoryLabel(alert);
+    summary.append(label, document.createTextNode(
+      `${text(alert.source_host, "Unknown source")} → ` +
+      `${text(alert.destination_ip, "Unknown destination")}:` +
+      `${text(alert.destination_port, "Unknown port")} · ` +
+      `${text(alert.attempt_count, 0)} attempts`
+    ));
+  } else if (
     category === "brute_force"
     || category === "port_scan"
     || category === "c2_beaconing"
-    || category === "http_attacks"
   ) {
     summary.textContent =
       `${text(alert.attempt_count, 0)} attempts · ` +
@@ -474,6 +509,7 @@ function renderAlertCard(block, alert, category) {
       ["HTTP method", alert.method],
       ["URI", alert.uri],
       ["Detection rule", alert.rule],
+      ["Severity", alert.severity],
       ["Unique ports", alert.unique_ports?.join(", ")],
       ["Unique destinations", alert.unique_destinations?.join(", ")],
       ["Detection window", alert.detection_window
@@ -487,6 +523,19 @@ function renderAlertCard(block, alert, category) {
       fields.append(field);
     });
     block.append(fields);
+  }
+
+  if (category === "http_attacks") {
+    const evidence = document.createElement("pre");
+    evidence.textContent = JSON.stringify({
+      reason: alert.reason,
+      evidence_uids: alert.evidence_uids,
+      evidence_record_ids: alert.evidence_record_ids,
+      evidence_records: alert.evidence_records,
+      correlated_connection_uids: alert.correlated_connection_uids,
+    }, null, 2);
+    block.append(evidence);
+    return;
   }
 
   const body = document.createElement("pre");
