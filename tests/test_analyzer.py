@@ -197,9 +197,14 @@ def test_brute_force_alert_reaches_result_timeline_and_report(monkeypatch):
     assert report["alerts"]["brute_force"][0]["evidence_uids"] == ["B0"]
 
 
-def test_absent_dns_data_does_not_block_analysis():
+def test_absent_dns_data_does_not_block_analysis(tmp_path):
     data = _data().drop(columns=["query"])
-    result = analyze(data, BASELINE, baseline_path="missing.json")
+    result = analyze(
+        data,
+        BASELINE,
+        log_directory=tmp_path,
+        baseline_path="missing.json",
+    )
 
     assert result["dns_alerts"] == []
     assert len(result["timeline"]) == 3
